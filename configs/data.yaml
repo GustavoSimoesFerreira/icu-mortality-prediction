@@ -8,4 +8,4 @@ target:
 paths:
   raw_dir: data/raw
   processed_dir: data/processed
-  processed_file: data/processed/diabetes.parquet
+  processed_file: data/processed/iac.parquet

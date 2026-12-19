@@ -24,34 +24,24 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
+import joblib
 import matplotlib.pyplot as plt
 import pandas as pd
 import yaml
 from sklearn.calibration import calibration_curve
 from sklearn.linear_model import LogisticRegression
-from xgboost import XGBClassifier
+from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
+from sklearn.pipeline import Pipeline
 
-from src.evaluation.metrics import compute_metrics, fairness_by_group
+from src.evaluation.metrics import bootstrap_ci, compute_metrics, fairness_by_group
 from src.explain.shap_summary import save_shap_summary
-from src.features.preprocess import (
-    apply_filters,
-    build_preprocessor,
-    dedup_first_encounter,
-    split_columns,
-    train_test_split_patient,
-)
+from src.features.preprocess import build_preprocessor, load_split
+from src.models.pipeline import make_pipeline
 
 
 def load_config(path: str) -> dict:
     with open(path, "r", encoding="utf-8") as f:
         return yaml.safe_load(f)
-
-
-def scale_pos_weight(y) -> float:
-    """Ratio of negatives to positives — used to tell XGBoost about imbalance."""
-    pos = int(y.sum())
-    neg = int(len(y) - pos)
-    return neg / pos if pos else 1.0
 
 
 def save_calibration_plot(curves: dict, out_path: Path) -> None:
@@ -82,48 +72,44 @@ def main() -> None:
     args = parser.parse_args()
     cfg = load_config(args.config)
 
-    # 1-2. Load + prepare.
-    df = pd.read_parquet(cfg["input"]["processed_file"])
-    df = apply_filters(df, cfg)
-    df = dedup_first_encounter(df, cfg)
-    x_raw, y, groups = split_columns(df, cfg)
-
-    # 3. Patient-level split (also splits the readable group columns).
-    x_tr, x_te, y_tr, y_te, _g_tr, g_te = train_test_split_patient(
-        x_raw, y, groups, df, cfg
-    )
+    # 1-3. Load + stratified split (one row per patient)
+    x_tr, x_te, y_tr, y_te, _g_tr, g_te = load_split(cfg)
     print(f"Train rows: {len(x_tr):,} | Test rows: {len(x_te):,} "
-          f"| Positive rate: {y.mean():.1%}")
-
-    # 4. Fit preprocessing on train only, then transform both.
-    pre = build_preprocessor(x_raw, cfg)
-    xt_tr = pre.fit_transform(x_tr)
-    xt_te = pre.transform(x_te)
-    feature_names = pre.get_feature_names_out()
+          f"| Positive rate (train): {y_tr.mean():.1%}")
 
     threshold = cfg["evaluation"]["threshold"]
     results, calibration = {}, {}
 
-    # 4a. Logistic-regression baseline.
-    logreg = LogisticRegression(max_iter=1000, class_weight="balanced")
-    logreg.fit(xt_tr, y_tr)
-    p_lr = logreg.predict_proba(xt_te)[:, 1]
+    # 4a. Logistic-regression baseline: same preprocessing, no class weights.
+    lr_pipe = Pipeline([
+        ("pre", build_preprocessor(x_tr, cfg)),
+        ("clf", LogisticRegression(max_iter=1000)),
+    ]).fit(x_tr, y_tr)
+    p_lr = lr_pipe.predict_proba(x_te)[:, 1]
     results["logistic_regression"] = compute_metrics(y_te, p_lr, threshold)
     calibration["Logistic Regression"] = calibration_curve(y_te, p_lr, n_bins=10)
 
-    # 4b. XGBoost.
-    xgb_cfg = cfg["model"]["xgboost"]
-    xgb = XGBClassifier(
-        **xgb_cfg,
-        scale_pos_weight=scale_pos_weight(y_tr),
-        eval_metric="logloss",
-        tree_method="hist",
-        random_state=cfg["split"]["random_state"],
-    )
-    xgb.fit(xt_tr, y_tr)
-    p_xgb = xgb.predict_proba(xt_te)[:, 1]
+    # 4b. XGBoost: the single pipeline also used by the agent and the demo.
+    xgb_pipe = make_pipeline(x_tr, cfg).fit(x_tr, y_tr)
+    p_xgb = xgb_pipe.predict_proba(x_te)[:, 1]
     results["xgboost"] = compute_metrics(y_te, p_xgb, threshold)
     calibration["XGBoost"] = calibration_curve(y_te, p_xgb, n_bins=10)
+
+    # Objects reused by the SHAP step below.
+    pre = xgb_pipe.named_steps["pre"]
+    xgb = xgb_pipe.named_steps["clf"]
+    xt_te = pre.transform(x_te)
+    feature_names = pre.get_feature_names_out()
+
+    # 4c. Bootstrap 95% CIs; for XGBoost also the paired difference vs LogReg.
+    metric_fns = {"auroc": roc_auc_score, "auprc": average_precision_score,
+                  "brier": brier_score_loss}
+    uncertainty = {
+        "xgboost": {k: bootstrap_ci(y_te, p_xgb, p_lr, metric=f) for k, f in metric_fns.items()},
+        "logistic_regression": {k: bootstrap_ci(y_te, p_lr, metric=f) for k, f in metric_fns.items()},
+    }
+    print("\nBootstrap 95% CIs (diff_* = XGBoost minus LogReg):")
+    print(json.dumps(uncertainty, indent=2))
 
     # 5. Report headline metrics.
     metrics_df = pd.DataFrame(results).T.reset_index(names="model")
@@ -147,7 +133,8 @@ def main() -> None:
     # 8. Persist metrics.
     out = {
         "metrics": results,
-        "fairness": fairness_df.to_dict(orient="records"),
+        "uncertainty": uncertainty,
+        "fairness": fairness_df.astype(object).where(fairness_df.notna(), None).to_dict(orient="records"),
         "n_train": len(x_tr),
         "n_test": len(x_te),
     }
@@ -155,6 +142,11 @@ def main() -> None:
     metrics_file.parent.mkdir(parents=True, exist_ok=True)
     with open(metrics_file, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=2)
+    
+    model_file = Path(cfg["paths"]["model_file"])
+    model_file.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(xgb_pipe, model_file)
+    print(f"Saved model pipeline to {model_file}")
 
     print(f"\nSaved metrics to {metrics_file}")
     print(f"Saved figures to {figures_dir}/ (shap_summary.png, calibration.png)")

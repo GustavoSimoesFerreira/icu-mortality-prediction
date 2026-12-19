@@ -16,11 +16,14 @@ class OllamaError(RuntimeError):
 
 
 class OllamaClient:
-    def __init__(self, host: str, embed_model: str, gen_model: str, timeout: int = 120):
+    def __init__(self, host: str, embed_model: str, gen_model: str, timeout: int = 120,
+                 options: dict | None = None):
         self.host = host.rstrip("/")
         self.embed_model = embed_model
         self.gen_model = gen_model
         self.timeout = timeout
+        # Generation options, e.g. {"temperature": 0, "seed": 42, "num_ctx": 8192}.
+        self.options = options or {}
 
     def _post(self, path: str, payload: dict) -> dict:
         try:
@@ -51,6 +54,7 @@ class OllamaClient:
                     {"role": "user", "content": user},
                 ],
                 "stream": False,
+                "options": self.options,
             },
         )
         return data["message"]["content"]
@@ -61,7 +65,8 @@ class OllamaClient:
         Returns the raw `message` object so the caller can inspect `tool_calls`.
         Used by the agent loop.
         """
-        payload = {"model": self.gen_model, "messages": messages, "stream": False}
+        payload = {"model": self.gen_model, "messages": messages, "stream": False,
+                   "options": self.options}
         if tools:
             payload["tools"] = tools
         data = self._post("/api/chat", payload)

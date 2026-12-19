@@ -1,0 +1,165 @@
+{
+  "metrics": {
+    "logistic_regression": {
+      "auroc": 0.9022,
+      "auprc": 0.6632,
+      "brier": 0.0827,
+      "recall": 0.4386,
+      "specificity": 0.9632,
+      "precision": 0.6944,
+      "predicted_positive_rate": 0.1011,
+      "cal_intercept": 0.055,
+      "cal_slope": 1.1
+    },
+    "xgboost": {
+      "auroc": 0.8966,
+      "auprc": 0.6483,
+      "brier": 0.0899,
+      "recall": 0.4386,
+      "specificity": 0.9632,
+      "precision": 0.6944,
+      "predicted_positive_rate": 0.1011,
+      "cal_intercept": 0.366,
+      "cal_slope": 0.869
+    }
+  },
+  "uncertainty": {
+    "xgboost": {
+      "auroc": {
+        "estimate": 0.8966,
+        "ci95": [
+          0.855,
+          0.9322
+        ],
+        "diff_vs_b": -0.0057,
+        "diff_ci95": [
+          -0.0293,
+          0.0146
+        ]
+      },
+      "auprc": {
+        "estimate": 0.6483,
+        "ci95": [
+          0.5278,
+          0.7563
+        ],
+        "diff_vs_b": -0.0149,
+        "diff_ci95": [
+          -0.1151,
+          0.0695
+        ]
+      },
+      "brier": {
+        "estimate": 0.0899,
+        "ci95": [
+          0.0679,
+          0.1126
+        ],
+        "diff_vs_b": 0.0071,
+        "diff_ci95": [
+          -0.0034,
+          0.0181
+        ]
+      }
+    },
+    "logistic_regression": {
+      "auroc": {
+        "estimate": 0.9022,
+        "ci95": [
+          0.8622,
+          0.942
+        ]
+      },
+      "auprc": {
+        "estimate": 0.6632,
+        "ci95": [
+          0.5412,
+          0.7863
+        ]
+      },
+      "brier": {
+        "estimate": 0.0827,
+        "ci95": [
+          0.0635,
+          0.1024
+        ]
+      }
+    }
+  },
+  "fairness": [
+    {
+      "attribute": "gender_num",
+      "group": "0.0",
+      "n": 142,
+      "n_events": 29,
+      "observed_rate": 0.2042,
+      "auroc": 0.8999,
+      "auroc_ci95": [
+        0.8435,
+        0.9492
+      ],
+      "note": ""
+    },
+    {
+      "attribute": "gender_num",
+      "group": "1.0",
+      "n": 214,
+      "n_events": 28,
+      "observed_rate": 0.1308,
+      "auroc": 0.889,
+      "auroc_ci95": [
+        0.8325,
+        0.9407
+      ],
+      "note": ""
+    },
+    {
+      "attribute": "age_band",
+      "group": "55-69",
+      "n": 64,
+      "n_events": 9,
+      "observed_rate": 0.1406,
+      "auroc": null,
+      "auroc_ci95": null,
+      "note": "fewer than 10 events or non-events"
+    },
+    {
+      "attribute": "age_band",
+      "group": "70-84",
+      "n": 72,
+      "n_events": 27,
+      "observed_rate": 0.375,
+      "auroc": 0.8609,
+      "auroc_ci95": [
+        0.7603,
+        0.935
+      ],
+      "note": ""
+    },
+    {
+      "attribute": "age_band",
+      "group": "85+",
+      "n": 28,
+      "n_events": 14,
+      "observed_rate": 0.5,
+      "auroc": 0.6888,
+      "auroc_ci95": [
+        0.4791,
+        0.8737
+      ],
+      "note": ""
+    },
+    {
+      "attribute": "age_band",
+      "group": "<55",
+      "n": 192,
+      "n_events": 7,
+      "observed_rate": 0.0365,
+      "auroc": null,
+      "auroc_ci95": null,
+      "note": "fewer than 10 events or non-events"
+    }
+  ],
+  "n_train": 1420,
+  "n_test": 356
+}

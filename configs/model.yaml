@@ -1,16 +1,8 @@
 input:
-  processed_file: data/processed/diabetes.parquet
+  processed_file: data/processed/iac.parquet
 
 target:
   column: day_28_flg
-
-patient:
-  id_column: patient_nbr
-  dedup_first_encounter: false
-
-filters:
-  discharge_column: discharge_disposition_id
-  exclude_discharge_ids: []
 
 features:
   drop_columns:
@@ -21,6 +13,8 @@ features:
     - hospital_los_day
     - icu_los_day
     - age_band
+    - service_unit        # duplicate of service_num
+    - day_icu_intime      # duplicate of day_icu_intime_num
   max_onehot_categories: 20
 
 split:
@@ -29,11 +23,11 @@ split:
 
 model:
   xgboost:
-    n_estimators: 300
-    max_depth: 5
+    n_estimators: 100
+    max_depth: 4
     learning_rate: 0.05
-    subsample: 0.8
-    colsample_bytree: 0.9
+    subsample: 0.9
+    colsample_bytree: 0.7
     min_child_weight: 5
 
 evaluation:
@@ -49,3 +43,4 @@ paths:
   reports_dir: reports
   figures_dir: reports/figures
   metrics_file: reports/metrics.json
+  model_file: models/risk_pipeline.joblib

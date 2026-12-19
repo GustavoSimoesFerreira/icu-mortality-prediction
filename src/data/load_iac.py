@@ -1,13 +1,12 @@
 """
-Step 1 — Load and explore the UCI Diabetes 130-US Hospitals dataset.
+Step 1 — Load and explore the PhysioNet IAC (MIMIC-II) ICU cohort.
 
-This script downloads the dataset, does light cleaning, builds a binary
-readmission target, prints a quick exploratory summary, and saves a processed
-copy. No modeling happens here — the goal is a working `data -> processed file`
-flow that we can build on.
+This script downloads the Open Access dataset, does light cleaning (0/1 target,
+trimmed text columns, an age band for the fairness audit), prints a quick
+exploratory summary, and saves a processed copy. No modeling happens here.
 
 Usage:
-    python -m src.data.load_diabetes --config configs/data.yaml
+    python -m src.data.load_iac --config configs/data.yaml
 """
 
 from __future__ import annotations
@@ -23,15 +22,6 @@ def load_config(config_path: str) -> dict:
     """Read the YAML config file."""
     with open(config_path, "r", encoding="utf-8") as f:
         return yaml.safe_load(f)
-
-
-def make_binary_target(series: pd.Series, positive_value: str) -> pd.Series:
-    """Turn the 'readmitted' column into a 0/1 target.
-
-    1 = readmitted within 30 days (positive_value), 0 = otherwise.
-    Kept as a small pure function so it can be unit-tested without any network.
-    """
-    return (series == positive_value).astype(int)
 
 
 DATA_URL = "https://physionet.org/files/mimic2-iaccd/1.0/full_cohort_data.csv"
@@ -62,11 +52,17 @@ def clean(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     target = cfg["target"]["column"]
     df[target] = df[target].astype(int)
 
+    # Text columns come padded with spaces in the raw CSV (e.g. "Friday   ").
+    for col in df.select_dtypes(include=["object", "string"]).columns:
+        df[col] = df[col].str.strip()
+
     # age_band is used only for the fairness audit (age itself stays a feature).
+    # Wide bands so each subgroup has enough deaths for a stable AUROC.
     df["age_band"] = pd.cut(
         df["age"],
-        bins=[0, 40, 55, 70, 85, 200],
-        labels=["<40", "40-54", "55-69", "70-84", "85+"],
+        bins=[0, 55, 70, 85, 200],
+        labels=["<55", "55-69", "70-84", "85+"],
+        right=False,
     )
     return df
 
@@ -98,7 +94,7 @@ def summarize(df: pd.DataFrame, cfg: dict) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Load & explore the diabetes dataset.")
+    parser = argparse.ArgumentParser(description="Load & explore the IAC ICU dataset.")
     parser.add_argument("--config", default="configs/data.yaml", help="Path to config.")
     args = parser.parse_args()
 

@@ -1,10 +1,13 @@
 # ---- Data: NEVER commit patient data ----
-data/
-!data/README.md
-!data/.gitkeep
+# Leading slash: only the top-level data/ folder (src/data/ holds code).
+/data/*
+!/data/README.md
+!/data/.gitkeep
 *.parquet
 *.csv
 *.zip
+# Human-labelled RAG evaluation (no patient data): evidence cited in the README
+!reports/rag_eval.csv
 
 # ---- Python ----
 __pycache__/
@@ -13,6 +16,8 @@ __pycache__/
 .eggs/
 build/
 dist/
+.pytest_cache/
+.ruff_cache/
 
 # ---- Virtual environments ----
 .venv/
@@ -22,14 +27,28 @@ env/
 # ---- Notebooks ----
 .ipynb_checkpoints/
 
+# ---- Trained models (re-created by src.models.train) ----
+models/*.joblib
+
 # ---- Experiment tracking / artifacts ----
 mlruns/
 mlflow.db
 outputs/
 *.log
 
+# ---- Secrets ----
+.streamlit/secrets.toml
+
 # ---- OS / editor ----
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
+
+# ---- Local helper scripts (not part of the project) ----
+rag_explore.py
+rag_show.py
+rag_try.py
+rag_label.py
+resumos.txt
+rag_eval_backup.csv

@@ -1,0 +1,50 @@
+# Sensitivity analysis: same model without abg_count and aline_flg.
+
+input:
+  processed_file: data/processed/iac.parquet
+
+target:
+  column: day_28_flg
+
+features:
+  drop_columns:
+    - hosp_exp_flg
+    - icu_exp_flg
+    - mort_day_censored
+    - censor_flg
+    - hospital_los_day
+    - icu_los_day
+    - age_band
+    - service_unit        # duplicate of service_num
+    - day_icu_intime      # duplicate of day_icu_intime_num
+    - abg_count           # sensitivity: time window not documented
+    - aline_flg           # sensitivity: exposure of the original study
+  max_onehot_categories: 20
+
+split:
+  test_size: 0.2
+  random_state: 42
+
+model:
+  xgboost:
+    n_estimators: 300
+    max_depth: 5
+    learning_rate: 0.05
+    subsample: 0.8
+    colsample_bytree: 0.9
+    min_child_weight: 5
+
+evaluation:
+  threshold: 0.5
+
+fairness:
+  group_columns: [gender_num, age_band]
+
+explain:
+  sample_size: 2000
+
+paths:
+  reports_dir: reports
+  figures_dir: reports/figures/sensitivity
+  metrics_file: reports/metrics_sensitivity.json
+  model_file: models/risk_pipeline_sensitivity.joblib

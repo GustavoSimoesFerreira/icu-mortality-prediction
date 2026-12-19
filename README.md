@@ -4,13 +4,15 @@
 
 An end-to-end, **100% free and local** healthcare-AI project with three pillars:
 
-1. a **predictive risk model** for 28-day ICU mortality (interpretability,
-   calibration, cross-validated tuning, a fairness audit, and clinical
-   threshold selection);
+1. a **predictive risk model** for 28-day ICU mortality (calibrated probabilities,
+   bootstrap confidence intervals, interpretability, a fairness audit, a
+   sensitivity analysis and a clinical operating threshold chosen without
+   touching the test set);
 2. a **RAG evidence assistant** that answers clinical questions from real PubMed
-   literature, with inline citations and a groundedness evaluation; and
-3. an **agentic workflow** in which a local LLM autonomously calls the risk
-   model and the evidence assistant to write a cited clinical summary.
+   literature with inline citations, evaluated for retrieval, refusal of
+   unanswerable questions and **human-checked groundedness**; and
+3. an **agentic workflow** in which a local LLM calls the risk model and the
+   evidence assistant to write a cited clinical summary.
 
 An interactive **Streamlit demo** ties all three together. The project covers
 classic predictive modeling *and* modern GenAI (LLMs, retrieval-augmented
@@ -46,54 +48,61 @@ locally-run models.
 
 **1. Risk model — 28-day ICU mortality.** A logistic-regression baseline and an
 XGBoost model trained on de-identified ICU data, with median/most-frequent
-imputation, patient-level train/test splitting, SHAP explanations, calibration
-analysis, a subgroup fairness audit, cross-validated hyperparameter tuning, and
-explicit operating-threshold selection.
+imputation, a stratified train/test split (one row per patient), SHAP
+explanations, calibration analysis (intercept and slope), bootstrap 95%
+confidence intervals, a subgroup fairness audit, cross-validated
+hyperparameter tuning on log loss, a sensitivity analysis, and an operating
+threshold chosen on out-of-fold training predictions. A single sklearn
+`Pipeline` (preprocessing + XGBoost) is shared by training, tuning, the agent
+and the demo, so every part of the project scores patients with the same model.
 
 **2. Evidence assistant — clinical RAG.** Fetches abstracts from PubMed, embeds
-and indexes them locally, retrieves the most relevant passages for a question,
-and asks a **local LLM (Ollama)** to answer *with inline citations*. A
-groundedness evaluation checks whether answers are actually supported by the
-retrieved sources.
+and indexes them locally, retrieves the most relevant articles for a question,
+and asks a **local LLM (Ollama)** to answer *with inline citations* from the
+full abstracts — or to decline when the corpus does not answer. Evaluated on a
+labelled question set for retrieval recall, refusal of unanswerable questions,
+citation validity and groundedness, with every answer reviewed by hand.
 
-**3. Agentic workflow.** Given a patient, the LLM autonomously decides to call
-the risk model (to get the predicted risk and its top drivers) and the evidence
-assistant (to find literature on the main driver), then writes a concise, cited
-clinical summary — orchestration handled via Ollama tool calling.
+**3. Agentic workflow.** Given a patient, the LLM decides to call the risk model
+(to get the predicted risk and its top drivers) and the evidence assistant (to
+find literature on the main driver), then writes a concise, cited clinical
+summary — orchestration handled via Ollama tool calling.
 
 **Interactive demo.** A Streamlit app exposes all three: pick a patient, see the
-risk with a SHAP explanation and an adjustable decision threshold, query the
-evidence assistant, and run the agent. It is **hybrid** — fully live when Ollama
-is running locally, and it degrades gracefully to pre-generated examples when
-hosted without a local LLM.
+risk with a SHAP explanation and an adjustable decision threshold (defaulting
+to the recommended one), query the evidence assistant, and run the agent. It is
+**hybrid** — fully live when Ollama is running locally, and it falls back to
+pre-generated examples when hosted without a local LLM.
 
 ## Skills demonstrated
 
 | Area | In this project |
 |------|-----------------|
 | Predictive modeling | Logistic regression + XGBoost on real-world clinical data |
-| Imbalanced evaluation | AUROC, **AUPRC**, Brier score, calibration curves |
-| Hyperparameter tuning | Randomized search with stratified cross-validation |
+| Imbalanced evaluation | AUROC, **AUPRC**, Brier score, calibration curves, intercept and slope, bootstrap 95% CIs |
+| Hyperparameter tuning | Randomized search with stratified cross-validation on a proper scoring rule (log loss) |
 | Interpretability | SHAP (feature attributions), per-patient explanations |
-| Decision science | Operating-threshold selection for a clinical recall target |
-| Responsible AI | Subgroup fairness audit; leakage control; governance notes |
+| Decision science | Operating threshold for a clinical recall target, chosen on out-of-fold predictions |
+| Responsible AI | Subgroup fairness audit with minimum-event rule; leakage control; sensitivity analysis |
 | GenAI / LLMs | Retrieval-augmented generation with a locally-run LLM |
 | Semantic search | Embedding-based retrieval over a PubMed corpus |
 | Agentic AI | Multi-step LLM tool calling orchestrating model + retrieval |
-| Model evaluation | Groundedness / faithfulness scoring of generated answers |
+| Model evaluation | Retrieval recall@k, refusal rate, citation validity, LLM-judge vs human-labelled groundedness |
 | Engineering | Config-driven, tested (pytest), linted (ruff), CI, Streamlit demo |
 
 ## Architecture
 
 ```
-  PhysioNet ICU data - preprocessing - LogReg / XGBoost - SHAP + calibration
-  (Open Access)        (impute, split)  (CV-tuned)      |- fairness audit
-                                                        |- threshold analysis
+  PhysioNet ICU data - preprocessing - LogReg / XGBoost - SHAP + calibration + bootstrap CIs
+  (Open Access)        (impute, split)  (CV-tuned, one    |- fairness audit
+                                         shared pipeline)  |- sensitivity analysis
+                                                           |- threshold (out-of-fold, train)
 
-  PubMed abstracts - chunk - embed (Ollama) - vector store - retrieve top-k
+  PubMed abstracts - chunk - embed (Ollama) - vector store - retrieve top-k articles
   (E-utilities)                                                   |
-                                          local LLM (Ollama) - cited answer
-                                                                  |- groundedness eval
+                                     local LLM (Ollama) - cited answer or decline
+                                                                  |- evaluation: recall@k, refusal,
+                                                                     citations, judge + human labels
 
   Agent - [tool] get_patient_risk --,
           [tool] search_evidence  --+- local LLM writes a cited clinical summary
@@ -119,8 +128,10 @@ Running the LLM locally also means no data leaves the machine.
 | Layer | Tool | Cost |
 |-------|------|------|
 | Modeling & tuning | scikit-learn, XGBoost | Free |
+| Calibration statistics | statsmodels | Free |
 | Interpretability | SHAP | Free |
 | LLM (RAG + agent) | Ollama + qwen2.5 (+ nomic-embed-text) | Free, local |
+| LLM judge (evaluation) | Ollama + llama3.1 | Free, local |
 | Vector search | numpy (cosine similarity) — swappable for Chroma/FAISS | Free |
 | Data / HTTP | pandas, pyarrow, requests | Free |
 | Demo | Streamlit | Free |
@@ -128,70 +139,204 @@ Running the LLM locally also means no data leaves the machine.
 
 ## Results
 
-Trained on the PhysioNet IAC dataset (1,776 ICU patients, **15.9%** 28-day
-mortality), evaluated on a held-out test set. XGBoost hyperparameters were chosen
-by randomized search with 5-fold stratified cross-validation, optimizing **F1**
-(CV F1 ~ 0.54 +/- 0.06) to balance recall and precision on the imbalanced outcome.
+### Risk model
 
-| Model | AUROC | AUPRC | Brier ↓ | Recall | Precision |
-|-------|-------|-------|---------|--------|-----------|
-| Logistic Regression | 0.90 | 0.65 | 0.127 | 0.84 | 0.46 |
-| **XGBoost** (F1-tuned) | 0.89 | 0.63 | 0.095 | 0.58 | 0.62 |
+Trained on the PhysioNet IAC dataset (1,776 ICU patients, 15.9% 28-day
+mortality) and evaluated once on a held-out, stratified test set (356 patients,
+57 deaths). No class weights are used, so predicted probabilities can be read
+as risks; class imbalance is handled when choosing the decision threshold.
+XGBoost hyperparameters were tuned by randomized search with 5-fold stratified
+cross-validation on the training set, optimizing log loss.
 
-**XGBoost was selected despite a marginally lower AUROC**, because its
-probabilities are better calibrated (lower Brier score). In clinical decision
-support, a predicted risk of 40% needs to *mean* 40%, not merely rank patients.
+| Model | AUROC (95% CI) | AUPRC (95% CI) | Brier (95% CI) | Cal. intercept | Cal. slope |
+|-------|----------------|----------------|----------------|----------------|------------|
+| Logistic Regression | 0.90 (0.86–0.94) | 0.66 (0.54–0.78) | 0.084 (0.065–0.104) | 0.08 | 1.08 |
+| XGBoost | 0.89 (0.85–0.93) | 0.64 (0.52–0.77) | 0.089 (0.069–0.110) | 0.17 | 1.17 |
+
+Ideal calibration: intercept 0, slope 1. Bootstrap 95% CIs (1,000 resamples).
+
+**XGBoost is not better than logistic regression on this cohort.** Paired
+bootstrap differences, XGBoost minus logistic regression: AUROC −0.007 (95% CI
+−0.031 to 0.012), AUPRC −0.016 (−0.111 to 0.074), Brier +0.004 (−0.005 to
+0.015). Every interval includes zero, so the two models are equivalent on this
+sample, with point estimates slightly favouring the simpler model. XGBoost is
+kept as the model behind the demo and the agent, but logistic regression is an
+equally valid — and more parsimonious — choice; with 1,776 patients, the extra
+flexibility of boosting adds nothing measurable.
+
+Both models are reasonably calibrated. Intercepts above 0 mean that, on
+average, predicted risks are slightly lower than observed mortality; slopes
+above 1 mean predictions are slightly too conservative (not spread out
+enough). The deviation is larger for XGBoost. With 57 test deaths these
+calibration estimates are imprecise.
 
 ![SHAP summary](reports/figures/shap_summary.png)
 ![Calibration](reports/figures/calibration.png)
 
-**Interpretability (SHAP).** The top drivers are all legitimate ICU mortality
-predictors — patient age, stroke, severity scores (SAPS I, SOFA), fluid
-administration, and inflammatory labs (WBC). No outcome-derived feature appears,
-supporting that the AUROC reflects real signal, not leakage.
+**Interpretability (SHAP).** For XGBoost, the strongest drivers of predicted
+risk are older age, a stroke diagnosis, a higher SAPS I score, a respiratory
+diagnosis and a higher white-cell count, followed by IV fluids on day 1, SOFA,
+the number of arterial blood gases, urea (BUN), PaCO2 and atrial fibrillation.
+Most directions match clinical knowledge: higher severity scores, urea and
+white-cell count, and lower haemoglobin, raise the predicted risk. Two patterns
+deserve care rather than a causal reading:
 
-**Fairness audit.** Performance is fairly consistent across age after tuning
-(AUROC 0.76–0.83 for most groups), with the oldest patients (age 85+: 0.65)
-remaining the weakest subgroup — expected, given only 28 such patients. Sexes
-are balanced (0.88 vs 0.88). Notably, F1-based tuning also improved the youngest
-group (age <40) from 0.44 to 0.77. This limitation is reported, not hidden.
+- **Low PaCO2 raises the predicted risk** (low values on the right of the
+  plot), consistent with the literature linking hypocapnia to mortality — but
+  hypocapnia can also be compensation for metabolic acidosis, i.e. a marker of
+  severity.
+- **Less IV fluid on day 1 is associated with higher risk.** This is unlikely to
+  be harmful in itself; it more plausibly reflects which patients receive fluids
+  (e.g. stroke patients, or limitation of treatment).
+
+`abg_count` (number of arterial blood gases) ranks eighth; its timing relative
+to admission is not documented, which is why the sensitivity analysis below
+removes it. No outcome-derived feature appears among the predictors; outcome,
+censoring and length-of-stay columns are excluded by configuration and by a
+unit test. SHAP values describe the model, not causal effects.
+
+**Fairness audit.** AUROC per subgroup with a bootstrap 95% CI. Subgroups with
+fewer than 10 deaths or 10 survivors are listed without an AUROC, because the
+estimate would be unstable.
+
+| Attribute | Group | n | Deaths | AUROC (95% CI) |
+|-----------|-------|---|--------|----------------|
+| Sex | Female | 142 | 29 | 0.90 (0.84–0.95) |
+| Sex | Male | 214 | 28 | 0.88 (0.82–0.94) |
+| Age band | <55 | 192 | 7 | not reported (too few deaths) |
+| Age band | 55-69 | 64 | 9 | not reported (too few deaths) |
+| Age band | 70-84 | 72 | 27 | 0.86 (0.77–0.94) |
+| Age band | 85+ | 28 | 14 | 0.69 (0.46–0.87) |
+
+Discrimination is similar for women and men. The oldest patients (85+) are the
+weakest subgroup, but with 28 patients the interval is wide and overlaps the
+others. Two of the four age bands have fewer than 10 deaths in the test set,
+so the audit is underpowered for age; a cross-validated audit over the whole
+cohort would be the next step.
 
 **Operating threshold.** The model outputs probabilities, so the decision
 threshold is a separate, deliberate choice. Because a missed death costs more
-than a false alarm, we favour higher-recall operating points and present two,
-against the default as a baseline:
+than a false alarm, the threshold is chosen for a target recall of 85%. It is
+chosen on **out-of-fold predictions from the training set** (5-fold
+cross-validation) and then evaluated once on the test set, so the test set
+plays no part in the choice.
 
-| Threshold | Recall | Precision | Specificity | Best suited for |
-|-----------|--------|-----------|-------------|-----------------|
-| 0.50 (default baseline) | 0.58 | 0.62 | 0.93 | Off-the-shelf cut-off — misses 42% of deaths, so not ideal for a mortality screen |
-| 0.15 (balanced)         | 0.82 | 0.41 | 0.78 | Keeping high recall while limiting false alarms, when the triggered action is more costly |
-| 0.10 (max sensitivity)  | 0.86 | 0.37 | 0.72 | Catching the most deaths when the triggered action is low-cost (e.g. a nursing re-check) |
+| Threshold | Chosen on | Test recall | Test precision | Test specificity |
+|-----------|-----------|-------------|----------------|------------------|
+| 0.50 (default baseline) | — | 0.37 | 0.78 | 0.98 |
+| **0.11 (recommended)** | out-of-fold, train (recall 0.86) | **0.86** | **0.39** | **0.74** |
 
 ![Threshold trade-off](reports/figures/threshold_analysis.png)
 
-Moving from the default 0.50 to 0.10 raises the share of ICU deaths caught from
-58% to 86%, at the cost of lower precision. This separates model *quality* from
-the operating-point *decision* — a clinical judgement about the relative cost of
-false negatives vs false positives.
+The default 0.50 cut-off misses 63% of deaths. That is expected: without class
+weights, predicted probabilities are centred near the 16% base rate, so 0.50 is
+far too high for a mortality screen. At 0.11 the model flags about 35% of
+patients and catches 86% of deaths; roughly 2 in 5 flagged patients die. Recall
+on the test set (0.86) matched the out-of-fold estimate (0.86), so the
+threshold transferred to unseen patients. This separates model *quality* from
+the operating-point *decision* — a clinical judgement about the relative cost
+of false negatives vs false positives. The demo's threshold slider starts at
+the recommended value.
 
-**Evidence assistant (RAG).** Example — *"What clinical scores predict ICU
-mortality?"* returns a cited answer naming APACHE II, SAPS III, SOFA, SAPS II and
-OASIS, each tied to a specific PubMed source. A groundedness evaluation over
-sample questions averaged **0.70** — and correctly flagged a low score on a
-question whose answer the corpus did not fully support, demonstrating the
-evaluation catches unsupported (hallucinated) content.
+**Sensitivity analysis.** Two features have a timing relative to admission that
+the dataset does not document: `abg_count` (number of arterial blood gases) and
+`aline_flg` (arterial line, the exposure of the original study). Without them,
+XGBoost reaches AUROC 0.90 (95% CI 0.86–0.93) and logistic regression 0.90
+(0.86–0.94) — the same as with them, so the model's performance does not
+depend on these two features. XGBoost's calibration did shift (intercept
+0.37, slope 0.87), a reminder that calibration estimates on 57 deaths are
+less stable than discrimination.
 
-**Agent.** For a given patient, the agent calls the risk model, identifies the
-main driver, retrieves supporting PubMed evidence for it, and produces a short
-cited summary — e.g. a low-risk patient whose main driver is an elevated
-admission pCO2, with the literature link explaining the association [1].
+### RAG evaluation
+
+**Setup.** 444 PubMed abstracts retrieved on 19 Dec 2026 with 8 topic queries
+(one conference abstract book excluded), split into 1,562 chunks and embedded
+with `nomic-embed-text`. For each question the top-4 articles (similarity
+≥ 0.65) are passed to the generator as full abstracts. Answers are generated by
+`qwen2.5` (7B) and judged by a different model, `llama3.1` (8B); both run
+locally through Ollama with temperature 0 and a fixed seed, so the evaluation
+is near-deterministic (judge scores varied by at most 0.1 between runs).
+PubMed results change over time, so the indexed `docs.json` is the reference
+for reproduction.
+
+**Question set.** 36 questions written for this corpus: 31 answerable, with the
+relevant PMIDs labelled by reading the abstracts, and 5 that the corpus cannot
+answer, including look-alike topics (neonatal sepsis, pediatric heart
+transplantation) whose retrieved articles seem related but do not answer. The
+prompt was tuned on a separate development set of 6 questions; the evaluation
+set was run once.
+
+**Labelling protocol.** Every answer was reviewed by hand against the abstracts
+it was given. An answer is grounded (1) only if every factual claim is
+supported by at least one of the sources it cites and contradicted by none.
+Omissions and generic caveats do not count against an answer; a hedged
+synthesis that restates what the sources conclude is accepted, and so is a
+misplaced qualifier that does not change what the reader concludes. A claim
+stated beyond the sources (reversed finding, another population, variable or
+outcome, extrapolation, wrong source) makes the answer ungrounded (0).
+
+| Metric | Result (95% CI) | n |
+|--------|-----------------|---|
+| Retrieval recall@4 | 0.97 (0.84–0.99) | 31 |
+| Citation validity (cited numbers refer to given sources) | 1.00 (0.87–1.00) | 26 |
+| **Groundedness, human labels** | **0.62 (0.43–0.78)** | 26 |
+| Groundedness, LLM judge (0–1) | 0.89 (0.86–0.91) | 26 |
+| Correct decline on unanswerable questions | 1.00 (0.57–1.00) | 5 |
+| False decline on answerable questions | 0.16 (0.07–0.33) | 31 |
+
+Wilson intervals for proportions; percentile bootstrap for the mean judge score.
+Answers and labels are in [`reports/rag_eval.csv`](reports/rag_eval.csv).
+
+**Retrieval works; faithful synthesis is the bottleneck.** 10 of 26 answers
+contained at least one unsupported claim. They fall into five patterns:
+
+- *Reversed findings* (2): e.g. "hypocapnia was not associated with mortality"
+  where the source reports OR 2.06 (95% CI 1.15–3.70).
+- *Swapped population, variable or outcome* (4): a white-cell-to-haemoglobin
+  ratio reported as a white-cell count; AUCs from an obstetric ICU described as
+  a general ICU; a kidney-injury result reported as a mortality result.
+- *Extrapolation* (2): e.g. an effect of hypercapnia inferred from a study of
+  hypocapnia.
+- *Citation misattribution* (1): a finding from a retrospective study cited to
+  a meta-analysis that found no difference.
+- *Hypothesis as result* (1): a trial protocol cited as evidence that the
+  intervention works.
+
+**The LLM judge is not reliable on its own.** It scored all 26 answers at 0.8
+or higher and flagged none of the 10 ungrounded ones (raw agreement with the
+human labels 0.62; Cohen's κ undefined because the judge used a single class).
+Citation validity has the same blind spot: it checks that a cited number
+exists, not that the source supports the claim. Human-labelled groundedness is
+therefore the primary metric.
+
+**Other errors.** The single retrieval miss (age) is a question whose relevant
+abstracts report age only as one predictor among many. The five false declines
+concentrate on questions that require combining several studies or that the
+corpus answers only in part. No unanswerable question was answered, but with
+n = 5 the interval is wide. The generator sometimes appends the refusal
+sentence to a real answer; these are counted as answers.
+
+### Agent
+
+For a given patient, the agent calls the risk model, identifies the main
+driver, retrieves supporting PubMed evidence for it, and produces a short cited
+summary. Because it relies on the same generator, its summaries are subject to
+the groundedness errors measured above and must be read against the cited
+sources.
 
 ## Responsible AI & Governance
 
-- **Fairness audit** across age and sex subgroups (race is not in this dataset).
+- **Fairness audit** across age and sex subgroups (race is not in this
+  dataset), with AUROC reported only where a subgroup has enough events.
 - **Interpretability:** SHAP for the risk model; inline source citations for RAG.
-- **Leakage control:** patient-level split; outcome/censoring columns excluded
-  from features.
+- **Leakage control:** outcome, censoring and length-of-stay columns are
+  excluded from features (unit-tested); a sensitivity analysis drops
+  `abg_count` and `aline_flg`, whose timing is not documented.
+- **No test-set tuning:** hyperparameters and the operating threshold are
+  chosen with cross-validation on the training set; the test set is used once.
+- **Honest evaluation of generated text:** the LLM judge was checked against
+  human labels and found too lenient; human-labelled groundedness is reported
+  as the primary metric.
 - **Local-only LLM:** embeddings and generation run on Ollama, so no data is
   sent to third-party LLM services — a good practice reinforced by PhysioNet's
   responsible-use guidance.
@@ -201,17 +346,17 @@ admission pCO2, with the literature link explaining the association [1].
 
 ```
 icu-mortality-prediction/
-├── configs/            # data.yaml, model.yaml, tune.yaml, threshold.yaml, rag.yaml, agent.yaml
+├── configs/            # data, model, model_sensitivity, tune, threshold, rag, agent (.yaml)
 ├── data/               # (gitignored) downloaded data + RAG index
-├── models/             # (gitignored) cached trained pipeline
-├── reports/figures/    # SHAP, calibration, threshold plots
+├── models/             # (gitignored) trained pipeline (joblib)
+├── reports/            # metrics, threshold analysis, RAG evaluation (+ figures/)
 ├── src/
-│   ├── data/           # dataset loading & exploration
-│   ├── features/       # preprocessing (impute, encode, patient-level split)
-│   ├── models/         # training (LogReg + XGBoost) and CV tuning
-│   ├── evaluation/     # metrics, fairness audit, threshold analysis
+│   ├── data/           # dataset loading & exploration (load_iac.py)
+│   ├── features/       # preprocessing (impute, encode, stratified split)
+│   ├── models/         # shared pipeline, training (LogReg + XGBoost) and CV tuning
+│   ├── evaluation/     # metrics, bootstrap CIs, calibration, fairness, threshold analysis
 │   ├── explain/        # SHAP
-│   ├── rag/            # PubMed + Ollama evidence assistant
+│   ├── rag/            # PubMed ingest, vector store, assistant, evaluation
 │   └── agent/          # agentic workflow (risk model + RAG orchestration)
 ├── app/                # Streamlit demo (streamlit_app.py, demo_utils.py)
 ├── tests/              # offline unit tests
@@ -228,15 +373,19 @@ python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\Act
 pip install -r requirements.txt
 
 # 1. Load the ICU dataset (auto-downloads from PhysioNet, then caches)
-python -m src.data.load_diabetes --config configs/data.yaml
+python -m src.data.load_iac --config configs/data.yaml
 
-# 2. Train & evaluate the risk model (LogReg + XGBoost, SHAP, calibration, fairness)
-python -m src.models.train --config configs/model.yaml
-
-# 3. (Optional) Tune hyperparameters with cross-validation
+# 2. (Optional) Tune hyperparameters with cross-validation, then copy
+#    reports/best_params.json into configs/model.yaml -> model.xgboost
 python -m src.models.tune --config configs/model.yaml --tune-config configs/tune.yaml
 
-# 4. (Optional) Choose an operating threshold for a target recall
+# 3. Train & evaluate (LogReg + XGBoost, bootstrap CIs, SHAP, calibration, fairness)
+python -m src.models.train --config configs/model.yaml
+
+# 4. Sensitivity analysis (same model without abg_count and aline_flg)
+python -m src.models.train --config configs/model_sensitivity.yaml
+
+# 5. Choose the operating threshold (out-of-fold on train, evaluated on test)
 python -m src.evaluation.threshold_analysis --config configs/model.yaml \
     --threshold-config configs/threshold.yaml
 ```
@@ -247,13 +396,18 @@ and pull the models once:
 ```bash
 ollama pull nomic-embed-text     # embeddings
 ollama pull qwen2.5              # generation + tool calling
+ollama pull llama3.1             # judge for the RAG evaluation
 
-# 5. Build the PubMed index, then ask questions
+# 6. Build the PubMed index, then ask questions
 python -m src.rag.ingest   --config configs/rag.yaml
 python -m src.rag.ask      --config configs/rag.yaml --question "What predicts ICU mortality?"
-python -m src.rag.evaluate --config configs/rag.yaml
 
-# 6. Run the agent for a patient (orchestrates the model + evidence retrieval)
+# 7. Evaluate the assistant on the labelled question set (configs/rag.yaml)
+python -m src.rag.evaluate --config configs/rag.yaml
+#    label the human_grounded column of reports/rag_eval.csv (1/0), then:
+python -m src.rag.evaluate --config configs/rag.yaml --kappa
+
+# 8. Run the agent for a patient (orchestrates the model + evidence retrieval)
 python -m src.agent.run --config configs/agent.yaml --patient 0
 ```
 
@@ -266,24 +420,37 @@ streamlit run app/streamlit_app.py
 > The agent and RAG use **qwen2.5** (via Ollama) because it handles multi-step
 > tool calling more reliably than smaller local models.
 > Set your contact email in `configs/rag.yaml` (`pubmed.email`) before ingesting —
-> NCBI requests it.
+> NCBI requests it. Re-running the ingest queries PubMed again, so the corpus
+> (and the relevant PMIDs) can change over time.
 
 ## Roadmap
 
 - [x] Data loading & exploration
-- [x] Risk model (LogReg + XGBoost) with SHAP, calibration, fairness
-- [x] Cross-validated hyperparameter tuning
-- [x] Operating-threshold analysis for a clinical recall target
-- [x] RAG evidence assistant with groundedness evaluation
+- [x] Risk model (LogReg + XGBoost) with SHAP, calibration, bootstrap CIs, fairness
+- [x] Cross-validated hyperparameter tuning on a proper scoring rule
+- [x] Operating-threshold analysis without test-set leakage
+- [x] Sensitivity analysis for features with undocumented timing
+- [x] RAG evidence assistant with refusal of unanswerable questions
+- [x] RAG evaluation with human-labelled groundedness
 - [x] Agentic workflow tying the risk model + evidence retrieval into a summary
-- [x] Streamlit demo (hybrid: live locally, graceful fallback when hosted)
+- [x] Streamlit demo (hybrid: live locally, fallback when hosted)
+- [ ] External validation of the risk model on another cohort (e.g. eICU)
+- [ ] Larger or specialised generator to reduce unsupported claims in the RAG
+- [ ] Second annotator for the groundedness labels
 
 ## Limitations
 
-- The cohort is small (~1,776 patients) and single-center ICU data — results
-  illustrate methodology, not generalizable performance.
-- RAG answer quality depends on corpus coverage; the groundedness score exposes
-  when a question isn't well supported.
+- The cohort is small (1,776 patients) and single-center ICU data — results
+  illustrate methodology, not generalizable performance; there is no external
+  validation.
+- The test set has only 57 deaths, so confidence intervals are wide, small
+  differences between models are not meaningful, and the fairness audit cannot
+  assess two of the four age bands.
+- RAG answers contained unsupported claims in 10 of 26 evaluated cases, and an
+  LLM judge did not detect them; generated text must always be checked against
+  the cited sources.
+- The RAG question set is small, and relevance and groundedness were labelled
+  by a single annotator.
 - Local LLM tool calling can occasionally be imperfect; the agent guards against
   malformed calls but quality depends on the chosen model.
 - Not validated for clinical use; **research/educational only**.

@@ -2,9 +2,8 @@
 Feature preprocessing for Step 2.
 
 Responsibilities:
-  * filter out encounters that shouldn't be modeled (e.g. expired/hospice),
-  * reduce to one row per patient (avoids leakage + within-patient correlation),
-  * split into train/test at the PATIENT level,
+  * separate features, target and the columns used for the fairness audit,
+  * load the data and make a stratified train/test split (one row per patient),
   * build an sklearn transformer that encodes categoricals and scales numerics.
 
 Keeping these as small functions makes each one unit-testable without network.
@@ -15,31 +14,9 @@ from __future__ import annotations
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
-from sklearn.model_selection import GroupShuffleSplit, train_test_split
+from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
-
-
-def apply_filters(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
-    """Drop encounters listed in the filter config (e.g. expired / hospice)."""
-    col = cfg["filters"]["discharge_column"]
-    exclude = cfg["filters"]["exclude_discharge_ids"]
-    if col in df.columns:
-        df = df[~df[col].isin(exclude)].copy()
-    return df
-
-
-def dedup_first_encounter(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
-    """Keep the first encounter per patient, if enabled in config."""
-    if not cfg["patient"].get("dedup_first_encounter", False):
-        return df
-    id_col = cfg["patient"]["id_column"]
-    if id_col not in df.columns:
-        return df
-    # 'encounter_id' is roughly chronological, so sorting by it approximates
-    # keeping the earliest encounter.
-    sort_col = "encounter_id" if "encounter_id" in df.columns else id_col
-    return df.sort_values(sort_col).drop_duplicates(subset=id_col, keep="first")
 
 
 def split_columns(df: pd.DataFrame, cfg: dict):
@@ -56,33 +33,6 @@ def split_columns(df: pd.DataFrame, cfg: dict):
     group_cols = [c for c in cfg["fairness"]["group_columns"] if c in df.columns]
     groups = df[group_cols].copy()
     return x_raw, y, groups
-
-
-def train_test_split_patient(x_raw, y, groups, df, cfg):
-    """Split into train/test.
-
-    If we deduplicated to one row per patient, a stratified split is already
-    patient-safe. Otherwise we use a group split on the patient id so all of a
-    patient's encounters stay on the same side.
-    """
-    test_size = cfg["split"]["test_size"]
-    seed = cfg["split"]["random_state"]
-    deduped = cfg["patient"].get("dedup_first_encounter", False)
-    id_col = cfg["patient"]["id_column"]
-
-    if deduped or id_col not in df.columns:
-        return train_test_split(
-            x_raw, y, groups, test_size=test_size, random_state=seed, stratify=y
-        )
-
-    splitter = GroupShuffleSplit(n_splits=1, test_size=test_size, random_state=seed)
-    train_idx, test_idx = next(splitter.split(x_raw, y, groups=df[id_col]))
-    return (
-        x_raw.iloc[train_idx], x_raw.iloc[test_idx],
-        y.iloc[train_idx], y.iloc[test_idx],
-        groups.iloc[train_idx], groups.iloc[test_idx],
-    )
-
 
 def build_preprocessor(x_raw: pd.DataFrame, cfg: dict) -> ColumnTransformer:
     """Impute missing values, then encode categoricals and scale numerics."""
@@ -110,4 +60,19 @@ def build_preprocessor(x_raw: pd.DataFrame, cfg: dict) -> ColumnTransformer:
             ("cat", categorical, categorical_cols),
         ],
         remainder="drop",
+    )
+
+def load_split(cfg: dict):
+    """Load the processed data and make a stratified train/test split.
+
+    The IAC dataset has exactly one row per patient, so a stratified row split
+    is already patient-level. Returns x_tr, x_te, y_tr, y_te, g_tr, g_te.
+    """
+    df = pd.read_parquet(cfg["input"]["processed_file"])
+    x_raw, y, groups = split_columns(df, cfg)
+    return train_test_split(
+        x_raw, y, groups,
+        test_size=cfg["split"]["test_size"],
+        random_state=cfg["split"]["random_state"],
+        stratify=y,
     )

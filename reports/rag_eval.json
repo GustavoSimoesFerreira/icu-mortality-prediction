@@ -1,0 +1,44 @@
+{
+  "retrieval_recall_at_4": {
+    "mean": 0.968,
+    "ci95": [
+      0.838,
+      0.994
+    ],
+    "n": 31
+  },
+  "citation_validity": {
+    "mean": 1.0,
+    "ci95": [
+      0.871,
+      1.0
+    ],
+    "n": 26
+  },
+  "groundedness_judge": {
+    "mean": 0.885,
+    "ci95": [
+      0.858,
+      0.912
+    ],
+    "n": 26
+  },
+  "decline_rate_unanswerable": {
+    "mean": 1.0,
+    "ci95": [
+      0.566,
+      1.0
+    ],
+    "n": 5
+  },
+  "false_decline_rate_answerable": {
+    "mean": 0.161,
+    "ci95": [
+      0.071,
+      0.326
+    ],
+    "n": 31
+  },
+  "judge_model": "llama3.1",
+  "generator_model": "qwen2.5"
+}

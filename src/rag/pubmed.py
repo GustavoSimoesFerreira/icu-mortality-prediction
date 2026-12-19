@@ -28,20 +28,21 @@ def search_pubmed(query: str, retmax: int, email: str) -> list[str]:
     return resp.json()["esearchresult"]["idlist"]
 
 
-def fetch_abstracts(pmids: list[str], email: str) -> list[dict]:
-    """Fetch and parse the abstract records for a list of PubMed IDs."""
-    if not pmids:
-        return []
-    params = {
-        "db": "pubmed",
-        "id": ",".join(pmids),
-        "retmode": "xml",
-        "rettype": "abstract",
-        "email": email,
-    }
-    resp = requests.get(EFETCH, params=params, timeout=120)
-    resp.raise_for_status()
-    return parse_pubmed_xml(resp.text)
+def fetch_abstracts(pmids: list[str], email: str, batch_size: int = 200) -> list[dict]:
+    """Fetch and parse the abstract records for a list of PubMed IDs (in batches)."""
+    docs: list[dict] = []
+    for i in range(0, len(pmids), batch_size):
+        data = {
+            "db": "pubmed",
+            "id": ",".join(pmids[i:i + batch_size]),
+            "retmode": "xml",
+            "rettype": "abstract",
+            "email": email,
+        }
+        resp = requests.post(EFETCH, data=data, timeout=120)  # POST: long ID lists
+        resp.raise_for_status()
+        docs.extend(parse_pubmed_xml(resp.text))
+    return docs
 
 
 def parse_pubmed_xml(xml_text: str) -> list[dict]:
@@ -55,10 +56,17 @@ def parse_pubmed_xml(xml_text: str) -> list[dict]:
     for art in root.findall(".//PubmedArticle"):
         pmid = art.findtext(".//PMID", default="") or ""
         title = art.findtext(".//ArticleTitle", default="") or ""
-        parts = [(e.text or "") for e in art.findall(".//Abstract/AbstractText")]
-        abstract = " ".join(p for p in parts if p).strip()
+        parts = []
+        for e in art.findall(".//Abstract/AbstractText"):
+            # itertext() keeps text inside inline tags such as <i> or <sup>.
+            txt = "".join(e.itertext()).strip()
+            if txt:
+                label = e.get("Label")
+                parts.append(f"{label}: {txt}" if label else txt)
+        abstract = " ".join(parts)
         journal = art.findtext(".//Journal/Title", default="") or ""
-        year = art.findtext(".//JournalIssue/PubDate/Year", default="") or ""
+        year = (art.findtext(".//JournalIssue/PubDate/Year")
+                or (art.findtext(".//JournalIssue/PubDate/MedlineDate") or "")[:4])
         if abstract:
             docs.append(
                 {
