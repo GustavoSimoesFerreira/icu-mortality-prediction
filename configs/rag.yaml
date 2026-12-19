@@ -1,9 +1,19 @@
 # Configuration for the RAG Evidence Assistant.
 
 pubmed:
-  query: "ICU mortality prediction critical care severity score"
-  retmax: 100                       # number of abstracts to fetch
+  queries:                          # one search per topic; results are de-duplicated
+    - "ICU mortality prediction critical care severity score"
+    - "SOFA score mortality critically ill"
+    - "SAPS APACHE score validation intensive care"
+    - "hypercapnia PaCO2 mortality intensive care"
+    - "age elderly mortality intensive care unit"
+    - "white blood cell count mortality critically ill"
+    - "fluid balance intravenous fluids mortality ICU"
+    - "stroke intensive care unit mortality"
+  retmax: 60                        # articles per query
   email: "your-email@example.com"   # NCBI asks for a contact email (be polite)
+  exclude_pmids:                    # never index these (e.g. conference abstract books)
+    - "27885969"                    # 36th ISICEM abstract book: matches almost any query
 
 chunking:
   chunk_size: 800     # characters per chunk
@@ -12,18 +22,107 @@ chunking:
 ollama:
   host: "http://localhost:11434"
   embed_model: "nomic-embed-text"   # ollama pull nomic-embed-text
-  gen_model: "qwen2.5"             # ollama pull llama3.1  (or qwen2.5, mistral, ...)
-  timeout: 120
+  gen_model: "qwen2.5"              # ollama pull qwen2.5
+  timeout: 300        # longer prompts are slower on CPU
+  options:            # same settings for generator and judge
+    temperature: 0    # deterministic: re-running the evaluation gives the same answers
+    seed: 42
+    num_ctx: 8192     # room for 4 full abstracts; Ollama's default window can cut the prompt
 
 retrieval:
-  top_k: 4            # number of chunks passed to the LLM as context
+  top_k: 4            # number of articles passed to the LLM as context
+  min_score: 0.65     # off-topic questions peaked at 0.55, relevant ones at 0.75+
 
 paths:
   index_file: data/rag/index.npz
   docs_file: data/rag/docs.json
 
 evaluation:
-  questions:
-    - "What clinical scores are used to predict mortality in the ICU?"
-    - "Is the SOFA score associated with mortality in critically ill patients?"
-    - "How does age relate to ICU mortality risk?"
+  judge_model: "llama3.1"           # must differ from gen_model (ollama pull llama3.1)
+  results_csv: reports/rag_eval.csv
+  report_file: reports/rag_eval.json
+  # 30-50 items. relevant_pmids: PMIDs that DO answer the question (check by hand
+  # in data/rag/docs.json after ingest). Include a few questions the corpus
+  # cannot answer, with relevant_pmids: [], to test that the assistant declines.
+  items:
+    # --- Severity scores / prediction models
+    - question: "What clinical scores are used to predict mortality in the ICU?"
+      relevant_pmids: ["30701392", "35509709", "41732698", "38377099", "31268271", "43133396", "39095268"]
+    - question: "How do machine learning models compare with traditional scores for predicting ICU mortality?"
+      relevant_pmids: ["40978923", "42338822", "35761275"]
+    - question: "Do ICU mortality prediction scores need recalibration in a new population?"
+      relevant_pmids: ["36378565", "43173312", "42638238"]
+    - question: "How do ICU severity scores perform in low- and middle-income countries?"
+      relevant_pmids: ["29041985", "41732698", "42638238", "43173312"]
+    # --- SOFA
+    - question: "Is the SOFA score associated with mortality in critically ill patients?"
+      relevant_pmids: ["43042296", "43086653", "43091162", "32169047", "38377099"]
+    - question: "How does the updated SOFA-2 score compare with the original SOFA score?"
+      relevant_pmids: ["43091162", "43086653"]
+    - question: "Which organ components of the SOFA score are most associated with mortality?"
+      relevant_pmids: ["42965191"]
+    - question: "How well does the SOFA score predict mortality after cardiac surgery?"
+      relevant_pmids: ["32169047"]
+    - question: "Is the change in SOFA score over the first days more predictive than the admission SOFA?"
+      relevant_pmids: ["43062100", "42790811"]
+    # --- SAPS / APACHE
+    - question: "How do SAPS II and APACHE II compare in predicting hospital mortality?"
+      relevant_pmids: ["33267777", "31268271", "38377099", "36274819"]
+    - question: "Does SAPS 3 discriminate mortality better than APACHE II?"
+      relevant_pmids: ["30844012", "30701392"]
+    - question: "Do APACHE II and SAPS II overestimate or underestimate mortality in external validation?"
+      relevant_pmids: ["33267777", "36378565", "39095268", "43037679"]
+    # --- Hypercapnia / gas exchange
+    - question: "Is hypercapnia at ICU admission associated with mortality?"
+      relevant_pmids: ["42570531", "38847047", "37874838"]
+    - question: "Is early hypoxemia associated with 30-day mortality in ICU patients?"
+      relevant_pmids: ["42570531"]
+    - question: "Is PaCO2 after cardiac arrest resuscitation associated with survival?"
+      relevant_pmids: ["38381696", "42727701", "36634567", "39675179"]
+    - question: "What are the outcomes of hypercapnic respiratory failure treated with non-invasive ventilation?"
+      relevant_pmids: ["40606468", "42347918", "39026242", "42184693", "41610067"]
+    # --- Age / older patients
+    - question: "How does age relate to ICU mortality risk?"
+      relevant_pmids: ["43133396", "42851912", "41971362"]
+    - question: "What is the mortality of older critically ill patients?"
+      relevant_pmids: ["43091653", "43086653", "43062100"]
+    - question: "Is frailty associated with mortality in elderly ICU patients?"
+      relevant_pmids: ["43211883", "43037679"]
+    - question: "Do organ dysfunction trajectories differ in older critically ill patients?"
+      relevant_pmids: ["43062100"]
+    # --- White blood cells / inflammation
+    - question: "Is white blood cell count at ICU admission associated with mortality?"
+      relevant_pmids: ["42149358", "42996841"]
+    - question: "Does infection modify the relationship between leukocyte count and mortality?"
+      relevant_pmids: ["42149358"]
+    - question: "Is lymphocyte depletion associated with mortality in sepsis?"
+      relevant_pmids: ["42880129", "35801063", "43002070"]
+    - question: "Is the neutrophil-to-lymphocyte ratio a predictor of mortality in critically ill patients?"
+      relevant_pmids: ["35801063", "43106477", "43187207", "42279205", "43002070"]
+    # --- Fluids
+    - question: "Is a positive fluid balance associated with mortality in ICU patients?"
+      relevant_pmids: ["24931482", "26073560", "42444207", "27030514", "41306268"]
+    - question: "Is aggressive fluid resuscitation harmful in critically ill children?"
+      relevant_pmids: ["31093457", "30508882", "42895576"]
+    - question: "What are current recommendations for fluid management in critical care?"
+      relevant_pmids: ["39791089", "42111229", "34006046"]
+    - question: "Is fluid overload associated with acute kidney injury in critically ill patients?"
+      relevant_pmids: ["28143505", "42444207", "42895576"]
+    # --- Stroke
+    - question: "What is the mortality of stroke patients admitted to the ICU?"
+      relevant_pmids: ["42972291", "43105014", "43174437", "43203139", "43091531"]
+    - question: "What predicts mortality in patients with intracerebral hemorrhage in the ICU?"
+      relevant_pmids: ["41971362"]
+    - question: "Which scores predict outcome in acute ischemic stroke patients in intensive care?"
+      relevant_pmids: ["42112586", "43046529", "43174437", "43203139", "43091531"]
+    # --- Unanswerable by this corpus (should be declined): keep relevant_pmids empty
+    - question: "Is mechanical ventilation associated with higher mortality after stroke?"
+      relevant_pmids: []
+    - question: "What is the mortality of neonatal sepsis in preterm infants?"
+      relevant_pmids: []
+    - question: "What is the survival rate after pediatric heart transplantation?"
+      relevant_pmids: []
+    - question: "What is the five-year survival after elective hip replacement?"
+      relevant_pmids: []
+    - question: "What insulin regimen is recommended for outpatients with type 1 diabetes?"
+      relevant_pmids: []

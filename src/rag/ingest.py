@@ -41,11 +41,15 @@ def main() -> None:
     args = parser.parse_args()
     cfg = load_config(args.config)
 
-    print(f"Searching PubMed for: {cfg['pubmed']['query']!r} ...")
-    pmids = search_pubmed(
-        cfg["pubmed"]["query"], cfg["pubmed"]["retmax"], cfg["pubmed"]["email"]
-    )
-    print(f"Found {len(pmids)} articles. Fetching abstracts ...")
+    pmids: list[str] = []
+    for query in cfg["pubmed"]["queries"]:
+        print(f"Searching PubMed for: {query!r} ...")
+        for pmid in search_pubmed(query, cfg["pubmed"]["retmax"], cfg["pubmed"]["email"]):
+            if pmid not in pmids:           # the same article can match several queries
+                pmids.append(pmid)
+    excluded = {str(p) for p in cfg["pubmed"].get("exclude_pmids") or []}
+    pmids = [p for p in pmids if p not in excluded]
+    print(f"Found {len(pmids)} unique articles ({len(excluded)} excluded). Fetching abstracts ...")
     docs = fetch_abstracts(pmids, cfg["pubmed"]["email"])
     print(f"Fetched {len(docs)} abstracts with usable text.")
 
@@ -60,9 +64,9 @@ def main() -> None:
 
     n_chunks = 0
     for i, doc in enumerate(docs, 1):
-        text = f"{doc['title']} {doc['abstract']}"
-        for chunk_id, chunk in enumerate(chunk_text(text, size, overlap)):
-            vector = client.embed(chunk)
+        for chunk_id, chunk in enumerate(chunk_text(doc["abstract"], size, overlap)):
+            # nomic-embed-text expects a task prefix; the title gives every chunk context.
+            vector = client.embed(f"search_document: {doc['title']}. {chunk}")
             meta = {
                 "pmid": doc["pmid"],
                 "title": doc["title"],

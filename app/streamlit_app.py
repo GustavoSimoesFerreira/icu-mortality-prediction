@@ -1,11 +1,10 @@
-"""Streamlit demo for the ICU mortality project (hybrid: live + graceful fallback).
+"""Streamlit demo for the ICU mortality project (live locally, examples when hosted).
 
 Run locally with Ollama for the full experience:
     streamlit run app/streamlit_app.py
 
-If Ollama is not reachable (e.g. on Hugging Face Spaces), the risk model and
-threshold analysis still work; the RAG and agent tabs show pre-generated
-examples and explain how to enable live mode.
+Without Ollama (e.g. on Streamlit Community Cloud) the risk tab still works;
+the evidence-assistant and agent tabs show pre-generated examples.
 """
 
 from __future__ import annotations
@@ -18,11 +17,14 @@ from pathlib import Path
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, REPO_ROOT)
 
+import json
+
+import altair as alt
+import joblib
 import numpy as np
 import pandas as pd
 import streamlit as st
 import yaml
-from xgboost import XGBClassifier
 
 from app.demo_utils import (
     EXAMPLE_AGENT,
@@ -31,14 +33,9 @@ from app.demo_utils import (
     metrics_at_threshold,
     ollama_available,
 )
-from src.data.load_diabetes import clean, download_dataset
-from src.features.preprocess import (
-    apply_filters,
-    build_preprocessor,
-    dedup_first_encounter,
-    split_columns,
-    train_test_split_patient,
-)
+from src.data.load_iac import clean, download_dataset
+from src.features.preprocess import load_split
+from src.models.pipeline import make_pipeline
 
 AGENT_CFG = os.path.join(REPO_ROOT, "configs", "agent.yaml")
 MODEL_CFG = os.path.join(REPO_ROOT, "configs", "model.yaml")
@@ -50,7 +47,7 @@ def _abs(path: str) -> str:
 
 @st.cache_resource(show_spinner="Loading model and data ...")
 def load_context() -> dict:
-    """Train the model once and prepare the held-out test set + SHAP explainer."""
+    """Load (or fit once) the model and prepare the test set and SHAP explainer."""
     import shap
 
     with open(MODEL_CFG, encoding="utf-8") as f:
@@ -69,24 +66,18 @@ def load_context() -> dict:
         Path(processed_path).parent.mkdir(parents=True, exist_ok=True)
         raw.to_parquet(processed_path, index=False)
 
-    df = pd.read_parquet(processed_path)
-    df = apply_filters(df, cfg)
-    df = dedup_first_encounter(df, cfg)
-    x_raw, y, groups = split_columns(df, cfg)
-    x_tr, x_te, y_tr, y_te, _g_tr, _g_te = train_test_split_patient(x_raw, y, groups, df, cfg)
+    x_tr, x_te, y_tr, y_te, _g_tr, _g_te = load_split(cfg)
     x_te = x_te.reset_index(drop=True)
     y_te = y_te.reset_index(drop=True)
 
-    pre = build_preprocessor(x_tr, cfg)
-    xt_tr = pre.fit_transform(x_tr)
+    # Same pipeline as train.py and the agent; on a fresh host it is fitted here.
+    model_file = Path(_abs(cfg["paths"]["model_file"]))
+    if model_file.exists():
+        pipe = joblib.load(model_file)
+    else:
+        pipe = make_pipeline(x_tr, cfg).fit(x_tr, y_tr)
+    pre, model = pipe.named_steps["pre"], pipe.named_steps["clf"]
     xt_te = pre.transform(x_te)
-    pos = int(y_tr.sum())
-    spw = (len(y_tr) - pos) / pos if pos else 1.0
-    model = XGBClassifier(
-        **cfg["model"]["xgboost"], scale_pos_weight=spw,
-        eval_metric="logloss", tree_method="hist", random_state=cfg["split"]["random_state"],
-    )
-    model.fit(xt_tr, y_tr)
     probs = model.predict_proba(xt_te)[:, 1]
 
     explainer = shap.TreeExplainer(model)
@@ -95,6 +86,15 @@ def load_context() -> dict:
         "x_te": x_te, "y_te": y_te, "xt_te": xt_te, "probs": probs,
         "explainer": explainer, "feature_names": feature_names,
     }
+
+
+def recommended_threshold(default: float = 0.10) -> float:
+    """Threshold chosen by threshold_analysis.py (out-of-fold, train set)."""
+    try:
+        with open(_abs("reports/threshold_analysis.json"), encoding="utf-8") as f:
+            return float(json.load(f)["recommended"]["threshold"])
+    except (OSError, KeyError, TypeError, ValueError):
+        return default
 
 
 def load_agent_cfg() -> dict:
@@ -106,7 +106,7 @@ def render_risk_tab(ctx: dict) -> None:
     st.subheader("Patient risk & explanation")
     n = len(ctx["x_te"])
     pid = st.number_input("Patient (test-set index)", 0, n - 1, 0, step=1)
-    threshold = st.slider("Decision threshold", 0.05, 0.95, 0.10, 0.01)
+    threshold = st.slider("Decision threshold", 0.01, 0.95, recommended_threshold(), 0.01)
 
     prob = float(ctx["probs"][pid])
     label = classify(prob, threshold)
@@ -117,8 +117,19 @@ def render_risk_tab(ctx: dict) -> None:
     m = metrics_at_threshold(ctx["y_te"], ctx["probs"], threshold)
     st.caption(
         f"At threshold {threshold:.2f}, the model captures {m['recall']:.0%} of "
-        f"deaths (precision {m['precision']:.0%}) on the test set."
+        f"deaths (precision {m['precision']:.0%}) on the test set. The threshold "
+        "changes only the classification; the predicted risk and its explanation "
+        "below come from the model and do not depend on it."
     )
+
+    # What this threshold means across the whole test set.
+    y = np.asarray(ctx["y_te"]) == 1
+    flagged = np.asarray(ctx["probs"]) >= threshold
+    t1, t2, t3, t4 = st.columns(4)
+    t1.metric("Patients flagged", f"{flagged.sum()} of {len(y)}")
+    t2.metric("Deaths caught", f"{(flagged & y).sum()} of {y.sum()}")
+    t3.metric("Deaths missed", int((~flagged & y).sum()))
+    t4.metric("False alarms", int((flagged & ~y).sum()))
 
     # Per-patient SHAP drivers.
     sv = np.asarray(ctx["explainer"].shap_values(ctx["xt_te"][pid : pid + 1]))
@@ -131,9 +142,17 @@ def render_risk_tab(ctx: dict) -> None:
             "factor": [ctx["feature_names"][i] for i in order],
             "impact_on_risk": [float(row_sv[i]) for i in order],
         }
-    ).set_index("factor")
-    st.markdown("**Top factors for this patient** (positive = increases risk):")
-    st.bar_chart(drivers)
+    )
+    st.markdown("**Top factors for this patient** (red = increases risk, blue = decreases):")
+    chart = alt.Chart(drivers).mark_bar().encode(
+        x=alt.X("impact_on_risk:Q", title="SHAP value (log-odds of death)"),
+        y=alt.Y("factor:N", sort=None, title=None),  # keep the order by importance
+        color=alt.condition(
+            "datum.impact_on_risk > 0", alt.value("#d62728"), alt.value("#1f77b4")
+        ),
+        tooltip=["factor", alt.Tooltip("impact_on_risk:Q", format=".3f")],
+    )
+    st.altair_chart(chart)
 
 
 def render_evidence_tab(agent_cfg: dict, ollama_up: bool) -> None:

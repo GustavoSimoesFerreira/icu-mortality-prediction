@@ -1,15 +1,27 @@
 # Data
 
-This folder is **gitignored** — no data files are ever committed.
+This folder is **gitignored** — no data files are ever committed (only this
+README and `.gitkeep`).
 
-- `raw/` — datasets as downloaded (created automatically at runtime).
-- `processed/` — cleaned/derived data produced by the pipeline.
+- `raw/` — the PhysioNet IAC cohort CSV as downloaded (created at runtime).
+- `processed/` — cleaned data produced by the pipeline (`iac.parquet`).
+- `rag/` — the local PubMed index (`index.npz`, `docs.json`) built by
+  `src.rag.ingest`.
 
-To populate the Step 1 dataset, run from the project root:
+To download and prepare the ICU dataset, run from the project root:
 
 ```bash
-python -m src.data.load_diabetes --config configs/data.yaml
+python -m src.data.load_iac --config configs/data.yaml
 ```
 
-This downloads the UCI Diabetes 130-US Hospitals dataset and writes
-`processed/diabetes.parquet`.
+This downloads the Open Access PhysioNet Indwelling Arterial Catheter dataset
+(`mimic2-iaccd`, 1,776 patients) and writes `processed/iac.parquet`.
+
+To build the RAG index (requires Ollama):
+
+```bash
+python -m src.rag.ingest --config configs/rag.yaml
+```
+
+PubMed results change over time; the evaluation in the main README used the
+index built on 19 Dec 2026.

@@ -37,6 +37,19 @@ def test_agent_loop_executes_tool_then_answers(monkeypatch):
     assert "elevated risk" in result
 
 
+def test_agent_never_returns_a_tool_result_as_the_answer(monkeypatch):
+    class LoopingClient(FakeClient):
+        def chat_messages(self, messages, tools=None):  # always asks for another tool
+            return {"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": "get_patient_risk", "arguments": {"patient_id": 0}}}
+            ]}
+
+    monkeypatch.setattr(agent_mod, "OllamaClient", LoopingClient)
+    monkeypatch.setattr(agent_mod, "get_patient_risk", lambda pid, cfg: {"secret": "tool"})
+    cfg = {"agent": {"host": "x", "gen_model": "m", "timeout": 1, "max_iterations": 2}}
+    assert agent_mod.run_agent(0, cfg, verbose=False).startswith("(max iterations")
+
+
 def test_dispatch_unknown_tool():
     out = agent_mod.dispatch("does_not_exist", {}, cfg={})
     assert "Unknown tool" in out

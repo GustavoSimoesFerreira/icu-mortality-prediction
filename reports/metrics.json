@@ -1,22 +1,89 @@
 {
   "metrics": {
     "logistic_regression": {
-      "auroc": 0.9005,
-      "auprc": 0.6471,
-      "brier": 0.1267,
-      "recall": 0.8421,
-      "specificity": 0.8094,
-      "precision": 0.4571,
-      "positive_rate": 0.2949
+      "auroc": 0.8998,
+      "auprc": 0.6598,
+      "brier": 0.0843,
+      "recall": 0.4211,
+      "specificity": 0.9599,
+      "precision": 0.6667,
+      "predicted_positive_rate": 0.1011,
+      "cal_intercept": 0.075,
+      "cal_slope": 1.077
     },
     "xgboost": {
-      "auroc": 0.8855,
-      "auprc": 0.6296,
-      "brier": 0.0947,
-      "recall": 0.5789,
-      "specificity": 0.9331,
-      "precision": 0.6226,
-      "positive_rate": 0.1489
+      "auroc": 0.8924,
+      "auprc": 0.6438,
+      "brier": 0.0887,
+      "recall": 0.3684,
+      "specificity": 0.9799,
+      "precision": 0.7778,
+      "predicted_positive_rate": 0.0758,
+      "cal_intercept": 0.171,
+      "cal_slope": 1.169
+    }
+  },
+  "uncertainty": {
+    "xgboost": {
+      "auroc": {
+        "estimate": 0.8924,
+        "ci95": [
+          0.8513,
+          0.934
+        ],
+        "diff_vs_b": -0.0074,
+        "diff_ci95": [
+          -0.0312,
+          0.0123
+        ]
+      },
+      "auprc": {
+        "estimate": 0.6438,
+        "ci95": [
+          0.5246,
+          0.7671
+        ],
+        "diff_vs_b": -0.016,
+        "diff_ci95": [
+          -0.111,
+          0.0742
+        ]
+      },
+      "brier": {
+        "estimate": 0.0887,
+        "ci95": [
+          0.0685,
+          0.1096
+        ],
+        "diff_vs_b": 0.0044,
+        "diff_ci95": [
+          -0.0045,
+          0.0147
+        ]
+      }
+    },
+    "logistic_regression": {
+      "auroc": {
+        "estimate": 0.8998,
+        "ci95": [
+          0.8575,
+          0.9409
+        ]
+      },
+      "auprc": {
+        "estimate": 0.6598,
+        "ci95": [
+          0.5405,
+          0.779
+        ]
+      },
+      "brier": {
+        "estimate": 0.0843,
+        "ci95": [
+          0.0648,
+          0.1037
+        ]
+      }
     }
   },
   "fairness": [
@@ -24,50 +91,73 @@
       "attribute": "gender_num",
       "group": "0.0",
       "n": 142,
-      "positive_rate": 0.2042,
-      "auroc": 0.8877
+      "n_events": 29,
+      "observed_rate": 0.2042,
+      "auroc": 0.8975,
+      "auroc_ci95": [
+        0.8409,
+        0.9491
+      ],
+      "note": ""
     },
     {
       "attribute": "gender_num",
       "group": "1.0",
       "n": 214,
-      "positive_rate": 0.1308,
-      "auroc": 0.8785
-    },
-    {
-      "attribute": "age_band",
-      "group": "40-54",
-      "n": 84,
-      "positive_rate": 0.0714,
-      "auroc": 0.7692
+      "n_events": 28,
+      "observed_rate": 0.1308,
+      "auroc": 0.8833,
+      "auroc_ci95": [
+        0.8194,
+        0.94
+      ],
+      "note": ""
     },
     {
       "attribute": "age_band",
       "group": "55-69",
       "n": 64,
-      "positive_rate": 0.1406,
-      "auroc": 0.7596
+      "n_events": 9,
+      "observed_rate": 0.1406,
+      "auroc": null,
+      "auroc_ci95": null,
+      "note": "fewer than 10 events or non-events"
     },
     {
       "attribute": "age_band",
       "group": "70-84",
       "n": 72,
-      "positive_rate": 0.375,
-      "auroc": 0.8305
+      "n_events": 27,
+      "observed_rate": 0.375,
+      "auroc": 0.8642,
+      "auroc_ci95": [
+        0.7675,
+        0.9421
+      ],
+      "note": ""
     },
     {
       "attribute": "age_band",
       "group": "85+",
       "n": 28,
-      "positive_rate": 0.5,
-      "auroc": 0.648
+      "n_events": 14,
+      "observed_rate": 0.5,
+      "auroc": 0.6939,
+      "auroc_ci95": [
+        0.456,
+        0.8737
+      ],
+      "note": ""
     },
     {
       "attribute": "age_band",
-      "group": "<40",
-      "n": 108,
-      "positive_rate": 0.0093,
-      "auroc": 0.7664
+      "group": "<55",
+      "n": 192,
+      "n_events": 7,
+      "observed_rate": 0.0365,
+      "auroc": null,
+      "auroc_ci95": null,
+      "note": "fewer than 10 events or non-events"
     }
   ],
   "n_train": 1420,

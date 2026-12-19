@@ -4,9 +4,11 @@ The model outputs probabilities; turning them into a decision needs a threshold.
 The default 0.5 is arbitrary. For ICU mortality, missing a death (false negative)
 is worse than a false alarm, so we prefer a threshold that reaches a high recall.
 
-This script sweeps thresholds, reports the recall / precision / specificity
-trade-off, saves a plot, and recommends the threshold that meets a TARGET RECALL
-with the best precision available at that recall.
+The threshold is CHOSEN on out-of-fold predictions from the training set
+(5-fold cross-validation), so the test set is never used to pick it. It is then
+EVALUATED once on the held-out test set. The script reports the recall /
+precision / specificity trade-off, saves a plot, and recommends the threshold
+that meets a TARGET RECALL with the best precision available at that recall.
 
 Usage:
     python -m src.evaluation.threshold_analysis \\
@@ -24,18 +26,13 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
 import yaml
 from sklearn.metrics import confusion_matrix
-from xgboost import XGBClassifier
+from sklearn.model_selection import StratifiedKFold, cross_val_predict
 
-from src.features.preprocess import (
-    apply_filters,
-    build_preprocessor,
-    dedup_first_encounter,
-    split_columns,
-    train_test_split_patient,
-)
+from src.evaluation.metrics import compute_metrics
+from src.features.preprocess import load_split
+from src.models.pipeline import make_pipeline
 
 
 def load_yaml(path: str) -> dict:
@@ -73,29 +70,15 @@ def recommend_threshold(rows: list[dict], target_recall: float) -> dict | None:
     return max(meeting, key=lambda r: r["threshold"]) if meeting else None
 
 
-def get_test_predictions(cfg: dict):
-    """Train the XGBoost model (as in train.py) and return test probabilities."""
-    seed = cfg["split"]["random_state"]
-    df = pd.read_parquet(cfg["input"]["processed_file"])
-    df = apply_filters(df, cfg)
-    df = dedup_first_encounter(df, cfg)
-    x_raw, y, groups = split_columns(df, cfg)
-    x_tr, x_te, y_tr, y_te, _g_tr, _g_te = train_test_split_patient(x_raw, y, groups, df, cfg)
-
-    pre = build_preprocessor(x_tr, cfg)
-    xt_tr = pre.fit_transform(x_tr)
-    xt_te = pre.transform(x_te)
-    pos = int(y_tr.sum())
-    spw = (len(y_tr) - pos) / pos if pos else 1.0
-    model = XGBClassifier(
-        **cfg["model"]["xgboost"],
-        scale_pos_weight=spw,
-        eval_metric="logloss",
-        tree_method="hist",
-        random_state=seed,
-    )
-    model.fit(xt_tr, y_tr)
-    return y_te, model.predict_proba(xt_te)[:, 1]
+def get_predictions(cfg: dict, folds: int = 5):
+    """Return (y_tr, out-of-fold train probabilities, y_te, test probabilities)."""
+    x_tr, x_te, y_tr, y_te, _g_tr, _g_te = load_split(cfg)
+    cv = StratifiedKFold(folds, shuffle=True, random_state=cfg["split"]["random_state"])
+    p_oof = cross_val_predict(
+        make_pipeline(x_tr, cfg), x_tr, y_tr, cv=cv, method="predict_proba"
+    )[:, 1]
+    pipe = make_pipeline(x_tr, cfg).fit(x_tr, y_tr)
+    return y_tr, p_oof, y_te, pipe.predict_proba(x_te)[:, 1]
 
 
 def save_plot(rows: list[dict], recommended: dict | None, out_path: Path) -> None:
@@ -127,15 +110,16 @@ def main() -> None:
     cfg = load_yaml(args.config)
     tcfg = load_yaml(args.threshold_config)
 
-    y_te, p_te = get_test_predictions(cfg)
+    y_tr, p_oof, y_te, p_te = get_predictions(cfg)
     g = tcfg["grid"]
     grid = np.arange(g["start"], g["stop"] + 1e-9, g["step"])
-    rows = sweep_thresholds(y_te, p_te, grid)
+    rows = sweep_thresholds(y_tr, p_oof, grid)   # chosen on TRAIN (out-of-fold)
     target = tcfg["target_recall"]
     rec = recommend_threshold(rows, target)
+    test_at_rec = compute_metrics(y_te, p_te, rec["threshold"]) if rec else None
 
     # Print a compact table at 0.05 steps.
-    print(f"\nTarget recall: {target}\n")
+    print(f"\nTarget recall: {target} (sweep on out-of-fold TRAIN predictions)\n")
     print(f"{'thr':>6} {'recall':>8} {'precision':>10} {'specificity':>12} {'f1':>7}")
     for r in rows:
         if abs((r["threshold"] / 0.05) - round(r["threshold"] / 0.05)) < 1e-6:
@@ -146,14 +130,25 @@ def main() -> None:
         print(f"\nRecommended threshold: {rec['threshold']} "
               f"-> recall {rec['recall']}, precision {rec['precision']}, "
               f"specificity {rec['specificity']}")
-        print(f"(vs default 0.5, this captures {rec['recall']:.0%} of ICU deaths)")
+        print(f"Held-out TEST at this threshold: recall {test_at_rec['recall']}, "
+              f"precision {test_at_rec['precision']}, specificity {test_at_rec['specificity']}")
     else:
         print(f"\nNo threshold reaches recall {target}; consider a lower target.")
 
     save_plot(rows, rec, Path(tcfg["paths"]["figure_file"]))
     Path(tcfg["paths"]["results_file"]).parent.mkdir(parents=True, exist_ok=True)
     with open(tcfg["paths"]["results_file"], "w", encoding="utf-8") as f:
-        json.dump({"target_recall": target, "recommended": rec, "sweep": rows}, f, indent=2)
+        json.dump(
+            {
+                "target_recall": target,
+                "chosen_on": "out-of-fold predictions (train set)",
+                "recommended": rec,
+                "test_metrics_at_recommended": test_at_rec,
+                "sweep_train_oof": rows,
+            },
+            f,
+            indent=2,
+        )
     print(f"\nSaved plot to {tcfg['paths']['figure_file']}")
 
 

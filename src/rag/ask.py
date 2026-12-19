@@ -16,11 +16,24 @@ import yaml
 from src.rag.ollama_client import OllamaClient
 from src.rag.store import VectorStore
 
+NO_EVIDENCE = "The indexed PubMed corpus does not contain enough evidence to answer this question."
+
 SYSTEM = (
-    "You are a careful clinical research assistant. Answer ONLY using the "
-    "provided sources. Cite them inline as [1], [2] matching the source numbers. "
-    "If the sources do not contain the answer, say so plainly. Never invent facts "
-    "or citations."
+    "You are a careful clinical research assistant. You answer questions using "
+    "ONLY the numbered sources provided.\n"
+    "Rules:\n"
+    "1. Read every source. A source is relevant if it reports any finding related "
+    "to the question, even if only for one subgroup or setting (for example, one "
+    "type of ICU or one country).\n"
+    "2. If at least one source is relevant, answer from the relevant sources and "
+    "cite them inline as [1], [2]. Add one sentence on the limits of the evidence "
+    "(population, setting, design).\n"
+    "3. Only if NO source reports a finding related to the question, or the sources "
+    "are about a different population (for example, adults when the question is "
+    "about newborns), reply with exactly this sentence and nothing else: "
+    f"{NO_EVIDENCE}\n"
+    "4. Never add that sentence to an answer that cites sources.\n"
+    "5. Never invent facts or citations."
 )
 
 
@@ -47,9 +60,21 @@ def answer(question: str, cfg: dict) -> tuple[str, list[tuple[dict, float]]]:
         cfg["ollama"]["embed_model"],
         cfg["ollama"]["gen_model"],
         cfg["ollama"]["timeout"],
+        options=cfg["ollama"].get("options"),
     )
-    query_vector = client.embed(question)
-    hits = store.search(query_vector, k=cfg["retrieval"]["top_k"])
+    query_vector = client.embed(f"search_query: {question}")
+    hits = store.search(
+        query_vector,
+        k=cfg["retrieval"]["top_k"],
+        min_score=cfg["retrieval"].get("min_score"),
+    )
+    if not hits:
+        return NO_EVIDENCE, hits
+    # Give the LLM the whole abstract, not only the best-matching chunk:
+    # results and conclusions often sit in a different chunk.
+    overlap = cfg["chunking"]["overlap"]
+    hits = [({**doc, "text": store.article_text(doc["pmid"], overlap)}, score)
+            for doc, score in hits]
     reply = client.chat(SYSTEM, build_prompt(question, hits))
     return reply, hits
 

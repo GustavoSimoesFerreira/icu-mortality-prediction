@@ -1,7 +1,4 @@
-"""Pure helpers for the Streamlit demo (no Streamlit import, so unit-testable).
-
-Kept separate from the UI so the logic can be tested without a running app.
-"""
+"""Helpers for the Streamlit demo, kept free of Streamlit so they are unit-testable."""
 
 from __future__ import annotations
 
@@ -23,6 +20,7 @@ def ollama_available(host: str, timeout: float = 2.0) -> bool:
 
 
 def classify(prob: float, threshold: float) -> str:
+    """Label a predicted risk against the decision threshold."""
     return "HIGH RISK" if prob >= threshold else "lower risk"
 
 
@@ -36,27 +34,26 @@ def metrics_at_threshold(y_true, y_prob, threshold: float) -> dict:
     return {"recall": round(float(recall), 3), "precision": round(float(precision), 3)}
 
 
-# --- Pre-generated examples shown when Ollama is not available (e.g. on Spaces) ---
+# --- Pre-generated examples shown when Ollama is not available (hosted demo) ---
 
+# Taken verbatim from reports/rag_eval.csv; labelled grounded in the human review.
 EXAMPLE_RAG = {
-    "question": "What clinical scores predict ICU mortality?",
+    "question": "Does infection modify the relationship between leukocyte count and mortality?",
     "answer": (
-        "According to the sources, several validated scores predict ICU mortality: "
-        "APACHE II [1], SAPS III [2], and SOFA, SAPS II and OASIS [3]. These combine "
-        "physiological measurements to estimate severity of illness."
+        "Infection modifies the relationship between leukocyte count and mortality. "
+        "In patients admitted with non-infective illnesses, higher leukocyte counts are "
+        "associated with increased mortality risk, peaking at a leukocyte count of "
+        "40 × 109/L [1]. However, in patients admitted with infection, leukocytosis "
+        "does not affect the odds of mortality, indicating that the presence of "
+        "infection determines the prognostic significance of leukocyte counts [1].\n\n"
+        "The evidence is limited to critically ill patients in Australian and New "
+        "Zealand ICUs, which may limit the generalizability to other populations or "
+        "settings."
     ),
     "sources": [
         (
-            "[1] ICU-specific determinants of mortality in critically ill patients "
-            "with infective endocarditis (PMID 42157104)"
-        ),
-        (
-            "[2] Improving mortality prediction in critically ill cancer patients "
-            "(PMID 42384111)"
-        ),
-        (
-            "[3] An explainable ML model for mortality prediction in ICU lung-cancer "
-            "patients (PMID 42445719)"
+            "[1] How infection affects the relationship between leukocyte count and "
+            "mortality risk in intensive care (PMID 42149358)"
         ),
     ],
 }

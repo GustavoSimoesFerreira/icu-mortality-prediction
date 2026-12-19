@@ -1,13 +1,12 @@
-"""
-Step 1 — Load and explore the UCI Diabetes 130-US Hospitals dataset.
+"""Load and explore the PhysioNet IAC (MIMIC-II) ICU cohort.
 
-This script downloads the dataset, does light cleaning, builds a binary
-readmission target, prints a quick exploratory summary, and saves a processed
-copy. No modeling happens here — the goal is a working `data -> processed file`
-flow that we can build on.
+Downloads the Open Access dataset (cached after the first run), does light
+cleaning (0/1 target, trimmed text columns, an age band for the fairness
+audit), prints a short exploratory summary and saves a processed parquet copy.
+No modeling happens here.
 
 Usage:
-    python -m src.data.load_diabetes --config configs/data.yaml
+    python -m src.data.load_iac --config configs/data.yaml
 """
 
 from __future__ import annotations
@@ -18,23 +17,14 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
+DATA_URL = "https://physionet.org/files/mimic2-iaccd/1.0/full_cohort_data.csv"
+
 
 def load_config(config_path: str) -> dict:
     """Read the YAML config file."""
     with open(config_path, "r", encoding="utf-8") as f:
         return yaml.safe_load(f)
 
-
-def make_binary_target(series: pd.Series, positive_value: str) -> pd.Series:
-    """Turn the 'readmitted' column into a 0/1 target.
-
-    1 = readmitted within 30 days (positive_value), 0 = otherwise.
-    Kept as a small pure function so it can be unit-tested without any network.
-    """
-    return (series == positive_value).astype(int)
-
-
-DATA_URL = "https://physionet.org/files/mimic2-iaccd/1.0/full_cohort_data.csv"
 
 def download_dataset(csv_path: str) -> pd.DataFrame:
     """Load the Open Access PhysioNet IAC dataset.
@@ -54,25 +44,30 @@ def download_dataset(csv_path: str) -> pd.DataFrame:
 
 
 def clean(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
-    """Ensure the target is 0/1 and derive an age band for the fairness audit.
+    """Cast the target to 0/1, trim text columns and add an age band.
 
-    This CSV encodes missing values as blank/NA (read as NaN by pandas), so
-    there is no '?' token to replace.
+    Missing values are blank in the CSV, so pandas already reads them as NaN.
     """
     target = cfg["target"]["column"]
     df[target] = df[target].astype(int)
 
+    # Text columns come padded with spaces in the raw CSV (e.g. "Friday   ").
+    for col in df.select_dtypes(include=["object", "string"]).columns:
+        df[col] = df[col].str.strip()
+
     # age_band is used only for the fairness audit (age itself stays a feature).
+    # Wide bands so each subgroup has enough deaths for a stable AUROC.
     df["age_band"] = pd.cut(
         df["age"],
-        bins=[0, 40, 55, 70, 85, 200],
-        labels=["<40", "40-54", "55-69", "70-84", "85+"],
+        bins=[0, 55, 70, 85, 200],
+        labels=["<55", "55-69", "70-84", "85+"],
+        right=False,
     )
     return df
 
 
 def summarize(df: pd.DataFrame, cfg: dict) -> None:
-    """Print a quick exploratory summary — this is the point of Step 1."""
+    """Print row/column counts, the outcome distribution and missingness."""
     target = cfg["target"]["column"]
 
     print("\n" + "=" * 60)
@@ -87,7 +82,6 @@ def summarize(df: pd.DataFrame, cfg: dict) -> None:
         label = "died <=28d" if value == 1 else "survived"
         print(f"  {value} = {label:<14} {n:>7,}  ({n / len(df):.1%})")
 
-    # Missingness
     miss = (df.isna().mean().sort_values(ascending=False) * 100).round(1)
     top_missing = miss[miss > 0].head(8)
     if len(top_missing):
@@ -98,7 +92,7 @@ def summarize(df: pd.DataFrame, cfg: dict) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Load & explore the diabetes dataset.")
+    parser = argparse.ArgumentParser(description="Load & explore the IAC ICU dataset.")
     parser.add_argument("--config", default="configs/data.yaml", help="Path to config.")
     args = parser.parse_args()
 
@@ -109,7 +103,7 @@ def main() -> None:
     df = clean(df, cfg)
     summarize(df, cfg)
 
-    # Save the processed copy (folder is gitignored — data is never committed).
+    # data/ is gitignored: the processed copy is never committed.
     out_path = Path(cfg["paths"]["processed_file"])
     out_path.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(out_path, index=False)

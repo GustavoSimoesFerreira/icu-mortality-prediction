@@ -1,6 +1,5 @@
 """Offline tests for the demo helpers — no Streamlit, no network needed."""
 
-
 from app.demo_utils import classify, metrics_at_threshold, ollama_available
 
 
