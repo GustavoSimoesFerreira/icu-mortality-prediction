@@ -134,7 +134,7 @@ Running the LLM locally also means no data leaves the machine.
 | LLM judge (evaluation) | Ollama + llama3.1 | Free, local |
 | Vector search | numpy (cosine similarity) — swappable for Chroma/FAISS | Free |
 | Data / HTTP | pandas, pyarrow, requests | Free |
-| Demo | Streamlit | Free |
+| Demo | Streamlit (+ Altair charts) | Free |
 | Dev | pytest, ruff, GitHub Actions | Free |
 
 ## Results

@@ -1,11 +1,10 @@
-"""Streamlit demo for the ICU mortality project (hybrid: live + graceful fallback).
+"""Streamlit demo for the ICU mortality project (live locally, examples when hosted).
 
 Run locally with Ollama for the full experience:
     streamlit run app/streamlit_app.py
 
-If Ollama is not reachable (e.g. on Hugging Face Spaces), the risk model and
-threshold analysis still work; the RAG and agent tabs show pre-generated
-examples and explain how to enable live mode.
+Without Ollama (e.g. on Streamlit Community Cloud) the risk tab still works;
+the evidence-assistant and agent tabs show pre-generated examples.
 """
 
 from __future__ import annotations
@@ -48,7 +47,7 @@ def _abs(path: str) -> str:
 
 @st.cache_resource(show_spinner="Loading model and data ...")
 def load_context() -> dict:
-    """Train the model once and prepare the held-out test set + SHAP explainer."""
+    """Load (or fit once) the model and prepare the test set and SHAP explainer."""
     import shap
 
     with open(MODEL_CFG, encoding="utf-8") as f:
@@ -71,7 +70,7 @@ def load_context() -> dict:
     x_te = x_te.reset_index(drop=True)
     y_te = y_te.reset_index(drop=True)
 
-    # Same pipeline as train.py and the agent (loaded if saved, else fitted once).
+    # Same pipeline as train.py and the agent; on a fresh host it is fitted here.
     model_file = Path(_abs(cfg["paths"]["model_file"]))
     if model_file.exists():
         pipe = joblib.load(model_file)
@@ -140,8 +139,7 @@ def render_risk_tab(ctx: dict) -> None:
     order = np.argsort(-np.abs(row_sv))[:8]
     drivers = pd.DataFrame(
         {
-            # "num__age" -> "age": drop the preprocessing prefix.
-            "factor": [ctx["feature_names"][i].split("__", 1)[-1] for i in order],
+            "factor": [ctx["feature_names"][i] for i in order],
             "impact_on_risk": [float(row_sv[i]) for i in order],
         }
     )

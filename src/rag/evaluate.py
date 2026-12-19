@@ -1,14 +1,20 @@
-"""Evaluate the RAG assistant: retrieval, citations and groundedness.
+"""Evaluate the RAG assistant on a labelled question set.
 
-Three checks over a labelled question set (configs/rag.yaml -> evaluation.items):
-  1. retrieval recall@k - did at least one expected PMID come back in the top-k?
-  2. citation validity  - does the answer cite only sources that were given?
-  3. groundedness       - is the answer supported by the sources? Judged by a
-     DIFFERENT local model than the generator, which must reply in JSON.
+Questions come from configs/rag.yaml (evaluation.items). An empty
+relevant_pmids list marks a question the corpus cannot answer.
 
-Each mean is reported with a bootstrap 95% CI. Answers and judge scores are
-saved to a CSV; label a sample by hand in its `human_grounded` column (1/0)
-and run with --kappa to measure judge-human agreement (Cohen's kappa).
+  1. retrieval recall@k - for answerable questions, did an expected PMID come
+     back in the top-k?
+  2. refusals           - decline rate on unanswerable questions, and false
+     decline rate on answerable ones;
+  3. citation validity  - does an answer cite only sources that were given?
+  4. groundedness       - LLM judge (a different local model than the
+     generator, replying in JSON), to be checked against human labels.
+
+Proportions get Wilson 95% CIs; the mean judge score a bootstrap CI. Answers
+and scores are saved to a CSV: label its `human_grounded` column by hand (1/0)
+and run with --kappa for judge-human agreement. Re-running the evaluation
+overwrites the CSV, labels included.
 
 Usage:
     python -m src.rag.evaluate --config configs/rag.yaml
@@ -57,6 +63,13 @@ def retrieval_hit(hits, relevant_pmids) -> int | None:
     return int(any(doc["pmid"] in set(relevant_pmids) for doc, _ in hits))
 
 
+CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")  # [1], [1, 2], [1,2,3]
+
+
+def cited_numbers(reply: str) -> set[int]:
+    return {int(n) for group in CITATION.findall(reply) for n in group.split(",")}
+
+
 def declined(reply: str) -> int:
     """1 if the assistant declined: the refusal sentence and no citations.
 
@@ -66,13 +79,6 @@ def declined(reply: str) -> int:
     has_refusal = NO_EVIDENCE.lower().rstrip(".") in reply.lower()
     has_citation = bool(cited_numbers(reply))
     return int(has_refusal and not has_citation)
-
-
-CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")  # [1], [1, 2], [1,2,3]
-
-
-def cited_numbers(reply: str) -> set[int]:
-    return {int(n) for group in CITATION.findall(reply) for n in group.split(",")}
 
 
 def citations_valid(reply: str, n_sources: int) -> int | None:
@@ -154,7 +160,7 @@ def main() -> None:
                                 if answerable and not did_decline else None),
             "judge_score": (groundedness_score(judge, item["question"], reply, hits)
                             if answerable and not did_decline else None),
-            "human_grounded": "",  # fill with 1/0 by hand for a sample, then --kappa
+            "human_grounded": "",  # filled with 1/0 by hand, then --kappa
         }
         rows.append(row)
         print(f"[hit={row['retrieval_hit']} declined={row['declined']} "

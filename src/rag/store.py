@@ -15,6 +15,8 @@ import numpy as np
 
 
 class VectorStore:
+    """Embeddings in a numpy matrix plus one metadata dict per row (one chunk each)."""
+
     def __init__(self):
         self.vectors = None   # (n, d) float32 matrix
         self.docs: list[dict] = []  # metadata aligned row-for-row with `vectors`
@@ -50,14 +52,12 @@ class VectorStore:
                 break
         return out
 
-
     def article_text(self, pmid: str, overlap: int = 0) -> str:
         """Rebuild the full abstract of one article from its chunks."""
         chunks = sorted((d for d in self.docs if d.get("pmid") == pmid),
                         key=lambda d: d.get("chunk_id", 0))
         return "".join(c["text"] if i == 0 else c["text"][overlap:]
                        for i, c in enumerate(chunks))
-
 
     def save(self, index_file: str, docs_file: str) -> None:
         Path(index_file).parent.mkdir(parents=True, exist_ok=True)

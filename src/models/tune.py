@@ -1,4 +1,4 @@
-"""Step 5 — hyperparameter tuning with cross-validation.
+"""Hyperparameter tuning with cross-validation.
 
 Tunes the XGBoost pipeline with a randomized search over a stratified
 cross-validation on the TRAINING set only (the test set is never touched during
@@ -7,8 +7,9 @@ rule that rewards well-calibrated probabilities; the decision threshold is chose
 separately (threshold_analysis.py). The whole preprocessing + model is
 wrapped in a single Pipeline so each CV fold re-fits the preprocessing correctly.
 
-Reports the cross-validated score (mean +/- std) and the held-out test
-performance, and saves the best parameters.
+Reports the cross-validated score (mean +/- std) and saves the best parameters;
+copy them into configs/model.yaml (model.xgboost). Test-set metrics of the tuned
+model are printed for reference only and play no part in the selection.
 
 Usage:
     python -m src.models.tune --config configs/model.yaml --tune-config configs/tune.yaml
@@ -47,7 +48,6 @@ def main() -> None:
     tcfg = load_yaml(args.tune_config)
     seed = cfg["split"]["random_state"]
 
-    # Data prep (identical to training).
     x_tr, x_te, y_tr, y_te, _g_tr, _g_te = load_split(cfg)
     pipe = make_pipeline(x_tr, cfg)
     cv = StratifiedKFold(n_splits=tcfg["cv_folds"], shuffle=True, random_state=seed)
@@ -69,7 +69,7 @@ def main() -> None:
     best_std = search.cv_results_["std_test_score"][search.best_index_]
     best_params = {k.replace("clf__", ""): v for k, v in search.best_params_.items()}
 
-    # Held-out test performance of the tuned model.
+    # For reference only: the selection above used the training folds alone.
     p_test = search.predict_proba(x_te)[:, 1]
     test_metrics = compute_metrics(y_te, p_test, cfg["evaluation"]["threshold"])
 
@@ -81,7 +81,6 @@ def main() -> None:
     for k, v in test_metrics.items():
         print(f"  {k}: {v}")
 
-    # Persist results.
     Path(tcfg["paths"]["best_params_file"]).parent.mkdir(parents=True, exist_ok=True)
     with open(tcfg["paths"]["best_params_file"], "w", encoding="utf-8") as f:
         json.dump(best_params, f, indent=2)

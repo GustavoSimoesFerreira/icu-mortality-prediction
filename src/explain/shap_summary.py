@@ -1,8 +1,7 @@
-"""
-SHAP explanations for the tree model.
+"""SHAP summary plot for the tree model.
 
-In healthcare, a model has to be interpretable to be trusted. SHAP shows which
-features drive each prediction; the summary plot ranks features by overall impact.
+SHAP shows which features drive each prediction; the beeswarm plot ranks
+features by overall impact (SHAP values are in log-odds of death).
 """
 
 from __future__ import annotations
@@ -30,10 +29,10 @@ def save_shap_summary(model, x_transformed, feature_names, out_path, sample_size
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
+    # "num__age" -> "age": drop the ColumnTransformer prefix for readability.
+    names = [str(n).split("__", 1)[-1] for n in feature_names]
     plt.figure()
-    shap.summary_plot(
-        shap_values, x, feature_names=list(feature_names), show=False, max_display=15
-    )
+    shap.summary_plot(shap_values, x, feature_names=names, show=False, max_display=15)
     plt.tight_layout()
     plt.savefig(out_path, dpi=150, bbox_inches="tight")
     plt.close()

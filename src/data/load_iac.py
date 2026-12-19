@@ -1,9 +1,9 @@
-"""
-Step 1 — Load and explore the PhysioNet IAC (MIMIC-II) ICU cohort.
+"""Load and explore the PhysioNet IAC (MIMIC-II) ICU cohort.
 
-This script downloads the Open Access dataset, does light cleaning (0/1 target,
-trimmed text columns, an age band for the fairness audit), prints a quick
-exploratory summary, and saves a processed copy. No modeling happens here.
+Downloads the Open Access dataset (cached after the first run), does light
+cleaning (0/1 target, trimmed text columns, an age band for the fairness
+audit), prints a short exploratory summary and saves a processed parquet copy.
+No modeling happens here.
 
 Usage:
     python -m src.data.load_iac --config configs/data.yaml
@@ -17,14 +17,14 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
+DATA_URL = "https://physionet.org/files/mimic2-iaccd/1.0/full_cohort_data.csv"
+
 
 def load_config(config_path: str) -> dict:
     """Read the YAML config file."""
     with open(config_path, "r", encoding="utf-8") as f:
         return yaml.safe_load(f)
 
-
-DATA_URL = "https://physionet.org/files/mimic2-iaccd/1.0/full_cohort_data.csv"
 
 def download_dataset(csv_path: str) -> pd.DataFrame:
     """Load the Open Access PhysioNet IAC dataset.
@@ -44,10 +44,9 @@ def download_dataset(csv_path: str) -> pd.DataFrame:
 
 
 def clean(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
-    """Ensure the target is 0/1 and derive an age band for the fairness audit.
+    """Cast the target to 0/1, trim text columns and add an age band.
 
-    This CSV encodes missing values as blank/NA (read as NaN by pandas), so
-    there is no '?' token to replace.
+    Missing values are blank in the CSV, so pandas already reads them as NaN.
     """
     target = cfg["target"]["column"]
     df[target] = df[target].astype(int)
@@ -68,7 +67,7 @@ def clean(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
 
 
 def summarize(df: pd.DataFrame, cfg: dict) -> None:
-    """Print a quick exploratory summary — this is the point of Step 1."""
+    """Print row/column counts, the outcome distribution and missingness."""
     target = cfg["target"]["column"]
 
     print("\n" + "=" * 60)
@@ -83,7 +82,6 @@ def summarize(df: pd.DataFrame, cfg: dict) -> None:
         label = "died <=28d" if value == 1 else "survived"
         print(f"  {value} = {label:<14} {n:>7,}  ({n / len(df):.1%})")
 
-    # Missingness
     miss = (df.isna().mean().sort_values(ascending=False) * 100).round(1)
     top_missing = miss[miss > 0].head(8)
     if len(top_missing):
@@ -105,7 +103,7 @@ def main() -> None:
     df = clean(df, cfg)
     summarize(df, cfg)
 
-    # Save the processed copy (folder is gitignored — data is never committed).
+    # data/ is gitignored: the processed copy is never committed.
     out_path = Path(cfg["paths"]["processed_file"])
     out_path.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(out_path, index=False)

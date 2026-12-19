@@ -1,12 +1,9 @@
-"""
-Feature preprocessing for Step 2.
+"""Feature preprocessing shared by training, tuning, the agent and the demo.
 
-Responsibilities:
-  * separate features, target and the columns used for the fairness audit,
-  * load the data and make a stratified train/test split (one row per patient),
-  * build an sklearn transformer that encodes categoricals and scales numerics.
-
-Keeping these as small functions makes each one unit-testable without network.
+  * split_columns: separate features, target and the fairness-audit columns;
+  * build_preprocessor: impute, one-hot encode categoricals, scale numerics;
+  * load_split: load the processed data and make the stratified train/test
+    split (the dataset has one row per patient).
 """
 
 from __future__ import annotations
@@ -22,7 +19,7 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 def split_columns(df: pd.DataFrame, cfg: dict):
     """Return (X_raw, y, groups) with a shared index.
 
-    groups holds the readable sensitive columns used later for the fairness audit.
+    `groups` holds the columns used by the fairness audit (not used as features).
     """
     target = cfg["target"]["column"]
     drop_cols = [c for c in cfg["features"]["drop_columns"] if c in df.columns]
@@ -33,6 +30,7 @@ def split_columns(df: pd.DataFrame, cfg: dict):
     group_cols = [c for c in cfg["fairness"]["group_columns"] if c in df.columns]
     groups = df[group_cols].copy()
     return x_raw, y, groups
+
 
 def build_preprocessor(x_raw: pd.DataFrame, cfg: dict) -> ColumnTransformer:
     """Impute missing values, then encode categoricals and scale numerics."""
@@ -61,6 +59,7 @@ def build_preprocessor(x_raw: pd.DataFrame, cfg: dict) -> ColumnTransformer:
         ],
         remainder="drop",
     )
+
 
 def load_split(cfg: dict):
     """Load the processed data and make a stratified train/test split.

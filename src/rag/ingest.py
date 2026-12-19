@@ -47,7 +47,7 @@ def main() -> None:
         for pmid in search_pubmed(query, cfg["pubmed"]["retmax"], cfg["pubmed"]["email"]):
             if pmid not in pmids:           # the same article can match several queries
                 pmids.append(pmid)
-    excluded = set(cfg["pubmed"].get("exclude_pmids", []))
+    excluded = {str(p) for p in cfg["pubmed"].get("exclude_pmids") or []}
     pmids = [p for p in pmids if p not in excluded]
     print(f"Found {len(pmids)} unique articles ({len(excluded)} excluded). Fetching abstracts ...")
     docs = fetch_abstracts(pmids, cfg["pubmed"]["email"])

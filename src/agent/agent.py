@@ -8,8 +8,8 @@ Ollama's function-calling API.
 Usage:
     python -m src.agent.run --config configs/agent.yaml --patient 0
 
-Requires a running Ollama server with a tool-capable model (e.g. llama3.1) and
-a RAG index already built (src.rag.ingest).
+Requires a running Ollama server with a tool-capable model (qwen2.5 by default)
+and a RAG index already built (src.rag.ingest).
 """
 
 from __future__ import annotations
@@ -88,11 +88,13 @@ def dispatch(name: str, args: dict, cfg: dict) -> str:
 
 
 def run_agent(patient_id: int, cfg: dict, verbose: bool = True) -> str:
+    """Run the tool-calling loop and return the final summary text."""
     client = OllamaClient(
         cfg["agent"]["host"],
         embed_model="",  # not used for chat
         gen_model=cfg["agent"]["gen_model"],
         timeout=cfg["agent"]["timeout"],
+        options=cfg["agent"].get("options"),
     )
     messages = [
         {"role": "system", "content": SYSTEM},
@@ -115,4 +117,5 @@ def run_agent(patient_id: int, cfg: dict, verbose: bool = True) -> str:
             result = dispatch(fn["name"], args, cfg)
             messages.append({"role": "tool", "content": result})
 
-    return messages[-1].get("content", "(max iterations reached without a final answer)")
+    # The last message is a tool result, not an answer: never return it as one.
+    return "(max iterations reached without a final answer)"

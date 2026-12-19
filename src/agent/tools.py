@@ -3,10 +3,8 @@
 - get_patient_risk: runs the trained risk model for one patient and returns the
   predicted 28-day mortality probability plus the top SHAP drivers for that
   patient (why the model thinks so).
-- search_medical_evidence: retrieves relevant PubMed snippets from the RAG index.
-
-The two tools connect Step 2 (the model) and Step 3 (the RAG index) so the
-agent can reason across both.
+- search_medical_evidence: retrieves the most relevant PubMed abstracts from the
+  RAG index (same retrieval settings as the evidence assistant).
 """
 
 from __future__ import annotations
@@ -22,6 +20,8 @@ from src.features.preprocess import load_split
 from src.models.pipeline import make_pipeline
 from src.rag.ollama_client import OllamaClient
 from src.rag.store import VectorStore
+
+ABSTRACT_CHARS = 1500  # per source: enough for results and conclusions
 
 
 def _load_yaml(path: str) -> dict:
@@ -66,7 +66,7 @@ def get_patient_risk(patient_id: int, agent_cfg: dict) -> dict:
 
     explainer = shap.TreeExplainer(clf)
     sv = np.asarray(explainer.shap_values(x))
-    if sv.ndim == 3:            # (n, features, classes)
+    if sv.ndim == 3:  # (n, features, classes)
         sv = sv[:, :, 1]
     row_sv = sv[0]
 
@@ -82,7 +82,7 @@ def get_patient_risk(patient_id: int, agent_cfg: dict) -> dict:
 
 
 def search_medical_evidence(query: str, agent_cfg: dict) -> str:
-    """Retrieve PubMed snippets relevant to a clinical query from the RAG index."""
+    """Return the most relevant PubMed abstracts for a query, numbered [1], [2], ..."""
     if not query or not query.strip():
         return "No query provided; cannot search for evidence."
 
@@ -100,7 +100,9 @@ def search_medical_evidence(query: str, agent_cfg: dict) -> str:
         k=rag_cfg["retrieval"]["top_k"],
         min_score=rag_cfg["retrieval"].get("min_score"),
     )
+    overlap = rag_cfg["chunking"]["overlap"]
     lines = []
     for i, (doc, _) in enumerate(hits, 1):
-        lines.append(f"[{i}] {doc['title']} (PMID {doc['pmid']}): {doc['text'][:400]}")
+        text = store.article_text(doc["pmid"], overlap)[:ABSTRACT_CHARS]
+        lines.append(f"[{i}] {doc['title']} (PMID {doc['pmid']}): {text}")
     return "\n".join(lines) if lines else "No relevant evidence found."
