@@ -32,8 +32,11 @@ SYSTEM = (
     "mortality', such as 'SAPS score ICU mortality'). Never call "
     "search_medical_evidence with an empty query.\n"
     "3. Write a concise summary (5-8 sentences) stating the risk, the main "
-    "drivers, and what the evidence says, citing sources as [1], [2].\n"
-    "Only use facts returned by the tools; never invent data or citations."
+    "drivers with the patient's values, and what the evidence says, citing "
+    "sources as [1], [2].\n"
+    "Only use facts returned by the tools; never invent data or citations. "
+    "Describe a value as high or low only if the tool result supports it, and "
+    "report findings that contradict each other as such."
 )
 
 TOOLS = [
