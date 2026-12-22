@@ -367,10 +367,17 @@ icu-mortality-prediction/
 
 ## Getting Started
 
+**Requirements:** Python **3.11 or newer** (3.12 recommended). Older versions
+fail to install `shap>=0.50`.
+
 ```bash
-# Setup
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+# Setup — Linux / macOS
+python3.12 -m venv .venv && source .venv/bin/activate
+
+# Setup — Windows (PowerShell): `py -3.12` picks the right interpreter;
+# a plain `python` may open an older Microsoft Store version.
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
 
 # 1. Load the ICU dataset (auto-downloads from PhysioNet, then caches)
 python -m src.data.load_iac --config configs/data.yaml
