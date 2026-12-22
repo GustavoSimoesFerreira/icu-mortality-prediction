@@ -61,10 +61,37 @@ EXAMPLE_RAG = {
 EXAMPLE_AGENT = {
     "patient": 0,
     "summary": (
-        "The predicted 28-day mortality risk for patient 0 is low, with the main driver "
-        "being an elevated admission pCO2, which increases mortality risk [1]. The "
-        "literature indicates that elevated arterial CO2 tension is associated with poor "
-        "outcomes in critically ill patients, reflecting respiratory or circulatory "
-        "dysfunction [1]."
+        "The predicted 28-day mortality risk for patient 0 is 2.3%. The top driver "
+        "identified is the patient's pCO2 value of 27.0 mmHg, which is low compared to "
+        "the cohort median of 41.0 mmHg. Evidence from multiple studies suggests that "
+        "low pCO2 levels within the first 24 hours of ICU admission may be associated "
+        "with increased mortality risk [1], [2], [3]. Specifically, a U-shaped "
+        "association was found between PaCO2 levels and in-hospital mortality in "
+        "patients with various conditions, with the lowest mortality risk observed at "
+        "PaCO2 levels around 35-45 mmHg [2], [3]. While normocapnia and mild "
+        "hypercapnia may be associated with a more favorable prognosis for "
+        "sepsis-associated encephalopathy patients [3], the overall trend indicates "
+        "that low pCO2 levels may pose a risk. Therefore, monitoring and managing pCO2 "
+        "levels within the optimal range is crucial for patient outcomes.\n\n"
+        "[1] Early hypoxemia and hypercapnia within 24 hours of intensive care unit "
+        "admission and 30-day mortality in adult ICU admissions with invasive "
+        "mechanical ventilation during the ICU stay (PMID 42570531)\n\n"
+        "[2] Optimal Targets of the First 24-h Partial Pressure of Carbon Dioxide in "
+        "Patients with Cerebral Injury: Data from the MIMIC-III and IV Database "
+        "(PMID 34331211)\n\n"
+        "[3] Association between the first 24 hours PaCO2 and all-cause mortality of "
+        "patients suffering from sepsis-associated encephalopathy after ICU admission "
+        "(PMID 37874838)"
     ),
+    "review": [
+        "Correct: 27 mmHg is below the cohort's 25th percentile, and both U-shaped "
+        "studies place the lowest mortality above it.",
+        "Not supported: '35-45 mmHg'. The sources report a nadir of 39.5 mmHg [2] "
+        "and a cut-off of 36.3 mmHg [3].",
+        "[1] studies hypoxemia and hypercapnia (high CO2), not low pCO2.",
+        "[2] and [3] studied cerebral injury and sepsis-associated encephalopathy, "
+        "not a general ICU population.",
+        "The last sentence is a management recommendation that no source makes, "
+        "although the prompt forbids it.",
+    ],
 }
