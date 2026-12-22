@@ -280,7 +280,7 @@ outcome, extrapolation, wrong source) makes the answer ungrounded (0).
 | Retrieval recall@4 | 0.97 (0.84–0.99) | 31 |
 | Citation validity (cited numbers refer to given sources) | 1.00 (0.87–1.00) | 26 |
 | **Groundedness, human labels** | **0.62 (0.43–0.78)** | 26 |
-| Groundedness, LLM judge (0–1) | 0.89 (0.86–0.91) | 26 |
+| Groundedness, LLM judge (0–1) | 0.88 (0.86–0.91) | 26 |
 | Correct decline on unanswerable questions | 1.00 (0.57–1.00) | 5 |
 | False decline on answerable questions | 0.16 (0.07–0.33) | 31 |
 
