@@ -319,10 +319,18 @@ sentence to a real answer; these are counted as answers.
 ### Agent
 
 For a given patient, the agent calls the risk model, identifies the main
-driver, retrieves supporting PubMed evidence for it, and produces a short cited
-summary. Because it relies on the same generator, its summaries are subject to
-the groundedness errors measured above and must be read against the cited
-sources.
+driver, retrieves PubMed evidence for it, and writes a short cited summary.
+The risk tool returns each driver's value and where it sits in the training
+cohort (below the 25th percentile = low, above the 75th = high), so the
+generator does not have to judge whether a number is high or low.
+
+Because it relies on the same generator, its summaries are subject to the
+groundedness errors measured above. The demo shows the summary for patient 0
+with a human review: the direction of the main driver (low PaCO2) is correct,
+but the summary gives a 35–45 mmHg range that no source reports, cites a
+hypercapnia study for low PaCO2, generalises from brain-injury and sepsis
+cohorts, and ends with a management recommendation. The agent has not yet
+been evaluated systematically (see Roadmap).
 
 ## Responsible AI & Governance
 
