@@ -379,6 +379,9 @@ python3.12 -m venv .venv && source .venv/bin/activate
 py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
 
+python --version            # must show 3.11 or newer
+pip install -r requirements.txt
+
 # 1. Load the ICU dataset (auto-downloads from PhysioNet, then caches)
 python -m src.data.load_iac --config configs/data.yaml
 
