@@ -1,0 +1,16 @@
+{
+  "cv_scoring": "neg_log_loss",
+  "cv_mean": -0.3077,
+  "cv_std": 0.029,
+  "test_metrics": {
+    "auroc": 0.8924,
+    "auprc": 0.6438,
+    "brier": 0.0887,
+    "recall": 0.3684,
+    "specificity": 0.9799,
+    "precision": 0.7778,
+    "predicted_positive_rate": 0.0758,
+    "cal_intercept": 0.171,
+    "cal_slope": 1.169
+  }
+}
