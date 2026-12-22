@@ -384,7 +384,7 @@ python3.12 -m venv .venv && source .venv/bin/activate
 
 # Setup — Windows (PowerShell): `py -3.12` picks the right interpreter;
 # a plain `python` may open an older Microsoft Store version.
-py -3.12 -m venv .venv
+py -3.12 -m venv .venv      # or any installed 3.11+ version (see `py --list`), e.g. py -3.14
 .venv\Scripts\Activate.ps1
 
 python --version            # must show 3.11 or newer
