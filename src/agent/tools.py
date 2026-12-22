@@ -50,14 +50,42 @@ def _load_model_and_test(model_cfg_path: str, model_file: str):
     return pipe, x_te.reset_index(drop=True)
 
 
-def _raw_value(raw: pd.Series, name: str):
-    """The patient's recorded value for a feature, so the LLM need not guess it."""
+@lru_cache(maxsize=1)
+def _cohort_quartiles(model_cfg_path: str) -> pd.DataFrame:
+    """25th, 50th and 75th percentiles of each continuous feature in the training set.
+
+    Binary flags (0/1) are left out: "low" or "high" means nothing for them.
+    """
+    x_tr = load_split(_load_yaml(model_cfg_path))[0].select_dtypes("number")
+    continuous = [c for c in x_tr.columns if x_tr[c].dropna().nunique() > 2]
+    return x_tr[continuous].quantile([0.25, 0.5, 0.75])
+
+
+def _describe_value(raw: pd.Series, name: str, quartiles: pd.DataFrame) -> dict:
+    """The patient's value and where it sits in the training cohort.
+
+    The comparison is with the cohort, not with clinical reference ranges, so
+    the LLM does not have to guess whether a number is high or low.
+    """
     if name not in raw.index:
-        return None
+        return {}  # e.g. a one-hot category column
     value = raw[name]
     if pd.isna(value):
-        return "missing (imputed with the training median)"
-    return round(float(value), 2) if isinstance(value, (int, float, np.number)) else str(value)
+        return {"patient_value": "missing (imputed with the training median)"}
+    if name not in quartiles.columns:  # binary flag or text
+        return {"patient_value": value.item() if hasattr(value, "item") else value}
+    q25, q50, q75 = quartiles[name]
+    if value < q25:
+        level = "low (below the 25th percentile of the cohort)"
+    elif value > q75:
+        level = "high (above the 75th percentile of the cohort)"
+    else:
+        level = "typical (between the 25th and 75th percentiles)"
+    return {
+        "patient_value": round(float(value), 2),
+        "cohort_median": round(float(q50), 2),
+        "vs_cohort": level,
+    }
 
 
 def get_patient_risk(patient_id: int, agent_cfg: dict) -> dict:
@@ -83,12 +111,13 @@ def get_patient_risk(patient_id: int, agent_cfg: dict) -> dict:
 
     order = np.argsort(-np.abs(row_sv))[:5]
     raw = row.iloc[0]
+    quartiles = _cohort_quartiles(agent_cfg["model_config"])
     drivers = []
     for i in order:
         name = _clean_name(feature_names[i])
         drivers.append({
             "factor": name,
-            "patient_value": _raw_value(raw, name),
+            **_describe_value(raw, name, quartiles),
             "direction": "increases risk" if row_sv[i] > 0 else "decreases risk",
         })
     return {"patient_id": patient_id, "risk_28d_mortality": round(prob, 3), "top_drivers": drivers}
