@@ -84,14 +84,22 @@ EXAMPLE_AGENT = {
         "(PMID 37874838)"
     ),
     "review": [
-        "Correct: 27 mmHg is below the cohort's 25th percentile, and both U-shaped "
-        "studies place the lowest mortality above it.",
-        "Not supported: '35-45 mmHg'. The sources report a nadir of 39.5 mmHg [2] "
-        "and a cut-off of 36.3 mmHg [3].",
+        (
+            "Correct: 27 mmHg is below the cohort's 25th percentile, and both "
+            "U-shaped studies place the lowest mortality above it."
+        ),
+        (
+            "Not supported: '35-45 mmHg'. The sources report a nadir of 39.5 mmHg "
+            "[2] and a cut-off of 36.3 mmHg [3]."
+        ),
         "[1] studies hypoxemia and hypercapnia (high CO2), not low pCO2.",
-        "[2] and [3] studied cerebral injury and sepsis-associated encephalopathy, "
-        "not a general ICU population.",
-        "The last sentence is a management recommendation that no source makes, "
-        "although the prompt forbids it.",
+        (
+            "[2] and [3] studied cerebral injury and sepsis-associated "
+            "encephalopathy, not a general ICU population."
+        ),
+        (
+            "The last sentence is a management recommendation that no source "
+            "makes, although the prompt forbids it."
+        ),
     ],
 }
