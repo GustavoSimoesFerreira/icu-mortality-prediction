@@ -396,8 +396,7 @@ python -m src.models.train --config configs/model.yaml
 python -m src.models.train --config configs/model_sensitivity.yaml
 
 # 5. Choose the operating threshold (out-of-fold on train, evaluated on test)
-python -m src.evaluation.threshold_analysis --config configs/model.yaml \
-    --threshold-config configs/threshold.yaml
+python -m src.evaluation.threshold_analysis --config configs/model.yaml --threshold-config configs/threshold.yaml
 ```
 
 **For the RAG assistant and agent**, install [Ollama](https://ollama.com/download)
