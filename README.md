@@ -443,9 +443,13 @@ streamlit run app/streamlit_app.py
 - [x] RAG evaluation with human-labelled groundedness
 - [x] Agentic workflow tying the risk model + evidence retrieval into a summary
 - [x] Streamlit demo (hybrid: live locally, fallback when hosted)
-- [ ] External validation of the risk model on another cohort (e.g. eICU)
+- [ ] Cross-validated fairness audit over the whole cohort (two age bands have
+      fewer than 10 test-set deaths)
+- [ ] Evaluate the agent's summaries with the same human review as the RAG
+- [ ] Reduce false declines in the RAG (0.16) without answering unanswerable questions
 - [ ] Larger or specialised generator to reduce unsupported claims in the RAG
 - [ ] Second annotator for the groundedness labels
+- [ ] External validation of the risk model on another cohort (e.g. eICU)
 
 ## Limitations
 
