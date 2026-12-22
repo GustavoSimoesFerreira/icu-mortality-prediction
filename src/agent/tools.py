@@ -14,6 +14,7 @@ from pathlib import Path
 
 import joblib
 import numpy as np
+import pandas as pd
 import yaml
 
 from src.features.preprocess import load_split
@@ -49,6 +50,16 @@ def _load_model_and_test(model_cfg_path: str, model_file: str):
     return pipe, x_te.reset_index(drop=True)
 
 
+def _raw_value(raw: pd.Series, name: str):
+    """The patient's recorded value for a feature, so the LLM need not guess it."""
+    if name not in raw.index:
+        return None
+    value = raw[name]
+    if pd.isna(value):
+        return "missing (imputed with the training median)"
+    return round(float(value), 2) if isinstance(value, (int, float, np.number)) else str(value)
+
+
 def get_patient_risk(patient_id: int, agent_cfg: dict) -> dict:
     """Predict 28-day mortality risk and the top drivers for one test patient."""
     import shap
@@ -71,13 +82,15 @@ def get_patient_risk(patient_id: int, agent_cfg: dict) -> dict:
     row_sv = sv[0]
 
     order = np.argsort(-np.abs(row_sv))[:5]
-    drivers = [
-        {
-            "factor": _clean_name(feature_names[i]),
+    raw = row.iloc[0]
+    drivers = []
+    for i in order:
+        name = _clean_name(feature_names[i])
+        drivers.append({
+            "factor": name,
+            "patient_value": _raw_value(raw, name),
             "direction": "increases risk" if row_sv[i] > 0 else "decreases risk",
-        }
-        for i in order
-    ]
+        })
     return {"patient_id": patient_id, "risk_28d_mortality": round(prob, 3), "top_drivers": drivers}
 
 
