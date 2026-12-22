@@ -180,6 +180,9 @@ def render_agent_tab(agent_cfg: dict, ctx: dict, ollama_up: bool) -> None:
         st.info("Live mode needs a local Ollama server. Showing a pre-generated example.")
         st.markdown(f"**Patient {EXAMPLE_AGENT['patient']}**")
         st.write(EXAMPLE_AGENT["summary"])
+        st.markdown("**Human review of this summary**")
+        for note in EXAMPLE_AGENT["review"]:
+            st.markdown(f"- {note}")
         return
 
     pid = st.number_input("Patient for the agent", 0, len(ctx["x_te"]) - 1, 0, step=1, key="agent_pid")
